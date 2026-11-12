@@ -308,9 +308,11 @@
 
   window.installKalimatApp = async function () {
     if (isStandalone()) { toast("التطبيق مثبّت بالفعل"); return; }
-    if (deferredInstall) {
-      deferredInstall.prompt();
-      try { await deferredInstall.userChoice; } catch (e) {}
+    // نستخدم أي حدث تثبيت التقطه أي جزء من الصفحة
+    const p = deferredInstall || (typeof kalimatInstallPrompt !== "undefined" ? kalimatInstallPrompt : null);
+    if (p) {
+      p.prompt();
+      try { await p.userChoice; } catch (e) {}
       deferredInstall = null;
       return;
     }
