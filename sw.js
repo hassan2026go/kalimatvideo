@@ -1,9 +1,141 @@
-const V="kalimat-v2";
-const SHELL=["./","./index.html","./manifest.webmanifest","./icon-192.png","./icon-512.png"];
-self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting()))});
-self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
-self.addEventListener("fetch",e=>{
-  const r=e.request;if(r.method!=="GET")return;
-  if(new URL(r.url).origin!==location.origin)return;
-  e.respondWith(fetch(r).then(res=>{if(res.ok&&res.status===200){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp)).catch(()=>{})}return res}).catch(()=>caches.match(r).then(m=>m||caches.match("./index.html"))));
+/* kalimat service worker
+   - تخزين مؤقت للقشرة (يعمل دون اتصال)
+   - تنقّل: الشبكة أولاً ثم النسخة المخزنة | ملفات التطبيق: تحديث أثناء العرض (stale-while-revalidate)
+   - إشعارات خلفية دورية (Periodic Background Sync) على أندرويد للتطبيق المثبّت */
+const V = "kalimat-v3";
+const SHELL = [
+  "./", "./index.html", "./manifest.webmanifest",
+  "./css/app.css", "./img/logo.jpg", "./img/bg.jpg",
+  "./js/loader.js", "./js/vault.js", "./js/main.js", "./js/extras.js",
+  "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
+  "./vendor/nostr.bundle.js", "./vendor/hls.min.js"
+];
+const CFG_URL = "./__kx_cfg";
+const TAG = "kalimat-app";
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(
+    caches.open(V)
+      // addAll يفشل كله إن غاب ملف (مثل vendor قبل النشر)، لذلك نضيف كل ملف على حدة
+      .then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {}))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((k) => Promise.all(k.filter((x) => x !== V).map((x) => caches.delete(x))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (e) => {
+  const r = e.request;
+  if (r.method !== "GET") return;
+  const u = new URL(r.url);
+  if (u.origin !== location.origin) return;           // الوسائط والمرحّلات والـCDN: خارج نطاقنا
+  if (r.headers.has("range")) return;                 // لا نعترض طلبات الفيديو الجزئية
+  if (u.pathname.endsWith("/__kx_cfg")) return;
+
+  if (r.mode === "navigate") {
+    e.respondWith(
+      fetch(r).then((res) => {
+        if (res.ok) { const cp = res.clone(); caches.open(V).then((c) => c.put("./index.html", cp)).catch(() => {}); }
+        return res;
+      }).catch(() => caches.match("./index.html"))
+    );
+    return;
+  }
+  // ملفات التطبيق: أعطِ المخزن فوراً وحدّثه في الخلفية. لا نرجع index.html بديلاً عن ملف مفقود.
+  e.respondWith(
+    caches.match(r).then((hit) => {
+      const net = fetch(r).then((res) => {
+        if (res.ok && res.status === 200) { const cp = res.clone(); caches.open(V).then((c) => c.put(r, cp)).catch(() => {}); }
+        return res;
+      }).catch(() => hit || Response.error());
+      return hit || net;
+    })
+  );
+});
+
+/* ---------- إعداد الإشعارات: الصفحة ترسل المفتاح العام والمرحّلات ---------- */
+self.addEventListener("message", (e) => {
+  const m = e.data;
+  if (!m || m.type !== "kx-cfg") return;
+  const cfg = {
+    pk: /^[0-9a-f]{64}$/.test(m.pk || "") ? m.pk : null,
+    relays: (Array.isArray(m.relays) ? m.relays : []).filter((x) => /^wss:\/\//.test(x)).slice(0, 3),
+    since: Number.isFinite(m.since) ? m.since : Math.floor(Date.now() / 1000)
+  };
+  e.waitUntil(caches.open(V).then((c) => c.put(CFG_URL, new Response(JSON.stringify(cfg)))));
+});
+
+async function readCfg() {
+  try { const c = await caches.open(V); const r = await c.match(CFG_URL); return r ? await r.json() : null; } catch (e) { return null; }
+}
+async function writeCfg(cfg) {
+  try { const c = await caches.open(V); await c.put(CFG_URL, new Response(JSON.stringify(cfg))); } catch (e) {}
+}
+
+/* يسأل المرحّلات عن أحداث جديدة موجَّهة لك. لا نفكّ أي تشفير هنا ولا نحتاج مفتاحك الخاص. */
+function poll(cfg) {
+  return new Promise((resolve) => {
+    const ids = new Set();
+    let pending = cfg.relays.length, finished = false;
+    const socks = [];
+    const done = () => { if (finished) return; finished = true; socks.forEach((s) => { try { s.close(); } catch (e) {} }); resolve(ids.size); };
+    if (!pending) return resolve(0);
+    const timer = setTimeout(done, 9000);
+    cfg.relays.forEach((url, i) => {
+      let ws;
+      try { ws = new WebSocket(url); } catch (e) { if (--pending === 0) { clearTimeout(timer); done(); } return; }
+      socks.push(ws);
+      const sid = "kxsw" + i;
+      ws.onopen = () => ws.send(JSON.stringify(["REQ", sid,
+        { kinds: [7, 1, 6, 16], "#p": [cfg.pk], "#t": [TAG], since: cfg.since, limit: 50 },
+        { kinds: [3], "#p": [cfg.pk], since: cfg.since, limit: 50 }]));
+      ws.onmessage = (m) => {
+        try {
+          const d = JSON.parse(m.data);
+          if (d[0] === "EVENT") {
+            const ev = d[2];
+            if (ev && ev.pubkey !== cfg.pk && !(ev.kind === 1 && !(ev.tags || []).some((t) => t[0] === "e"))) ids.add(ev.id);
+          } else if (d[0] === "EOSE") { if (--pending === 0) { clearTimeout(timer); done(); } }
+        } catch (e) {}
+      };
+      ws.onerror = () => { if (--pending === 0) { clearTimeout(timer); done(); } };
+    });
+  });
+}
+
+async function checkNotes() {
+  const cfg = await readCfg();
+  if (!cfg || !cfg.pk || !cfg.relays.length) return;
+  // إن كانت الصفحة مفتوحة وظاهرة فهي تتولى الإشعار
+  const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (wins.some((w) => w.visibilityState === "visible")) return;
+  const n = await poll(cfg);
+  cfg.since = Math.floor(Date.now() / 1000);
+  await writeCfg(cfg);
+  if (n > 0 && self.Notification && Notification.permission === "granted") {
+    await self.registration.showNotification("kalimat", {
+      body: n === 1 ? "لديك إشعار جديد" : "لديك " + n + " إشعارات جديدة",
+      icon: "./icon-192.png", badge: "./icon-192.png",
+      tag: "kx-notes", renotify: true, lang: "ar", dir: "rtl", data: { url: "./" }
+    });
+  }
+}
+
+self.addEventListener("periodicsync", (e) => { if (e.tag === "kx-notes") e.waitUntil(checkNotes()); });
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "./";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) { if ("focus" in c) return c.focus(); }
+      return self.clients.openWindow(url);
+    })
+  );
 });
