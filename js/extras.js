@@ -480,15 +480,28 @@
   }
 
   async function askCodeThenOpen() {
-    if (!sk) return;                 // بدون مفتاح خاص لا يُفتح
+    if (!isAdmin()) return;
+    if (!sk) { toast("ادخل بمفتاحك الخاص (nsec) لا عبر محفظة، كي تستطيع نشر الإعدادات"); return; }
     const stored = localStorage.getItem("kx-ah");
-    const code = prompt(stored ? "أدخل الرمز السري" : "أنشئ رمزاً سرياً من 4 أرقام لهذا الجهاز");
-    if (!code || !/^\d{4}$/.test(code)) return;
-    const h = await sha(code + ADMIN_HEX);
-    if (!stored) localStorage.setItem("kx-ah", h);
-    else if (stored !== h) return;          // رمز خاطئ: لا رسالة تكشف وجود اللوحة
-    openAdminPanel();
+    const inp = document.createElement("input");
+    inp.type = "password"; inp.inputMode = "numeric"; inp.maxLength = 4; inp.dir = "ltr";
+    inp.placeholder = stored ? "الرمز السري (4 أرقام)" : "أنشئ رمزاً من 4 أرقام";
+    const msg = document.createElement("p"); msg.className = "w";
+    const ok = document.createElement("button"); ok.className = "b"; ok.textContent = stored ? "فتح" : "حفظ الرمز وفتح اللوحة";
+    const d = window.vDialog("لوحة الإشراف", inp, ok, msg);
+    const go = async () => {
+      if (!/^\d{4}$/.test(inp.value)) { msg.textContent = "الرمز 4 أرقام"; return; }
+      const h = await sha(inp.value + ADMIN_HEX);
+      if (!stored) localStorage.setItem("kx-ah", h);
+      else if (stored !== h) { msg.textContent = "رمز خاطئ"; return; }
+      d.close(); openAdminPanel();
+    };
+    ok.onclick = go;
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    setTimeout(() => inp.focus(), 50);
   }
+  window.kxIsAdmin = isAdmin;
+  window.kxAdminEntry = askCodeThenOpen;
 
   function openAdminPanel() {
     let d = document.getElementById("kxAdm");

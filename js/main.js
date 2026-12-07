@@ -742,7 +742,7 @@ function openSet(){
   const bl=BLOSSOMS.map((u,i)=>row(u,i?"حذف":"أساسي",()=>{if(!i||BLOSSOMS.length<2)return;BLOSSOMS=BLOSSOMS.filter(x=>x!=u);ls("blossoms",JSON.stringify(BLOSSOMS));openSet()}));
   const bi=el("input",{className:"si",placeholder:"https://… خادم وسائط جديد",dir:"ltr"});
   bl.push(el("div",{className:"sr"},bi),row("إضافة خادم وسائط","+",()=>{const v=bi.value.trim().replace(/\/+$/,"");if(/^https:\/\/[^\s/?#]+$/.test(v)&&!BLOSSOMS.includes(v)){BLOSSOMS.push(v);ls("blossoms",JSON.stringify(BLOSSOMS));openSet()}}));
-  page("إعدادات kalimat",[grp("الحساب",...acc),grp("التفضيلات",snd),grp("إشعارات الجهاز",devRow),grp("المحظورون",...(blk.length?blk:[row("لا يوجد محظورون","",()=>{})])),grp("شبكة الترحيل (تُطبَّق بعد إعادة فتح الصفحة)",...net),grp("خوادم الوسائط (Blossom) — الأول أساسي والبقية نسخ احتياطية",...bl),grp("حول",row("kalimat — كلمات","نسخة تجريبية",()=>{}))]);
+  page("إعدادات kalimat",[grp("الحساب",...acc),grp("التفضيلات",snd),grp("إشعارات الجهاز",devRow),...(window.kxIsAdmin&&window.kxIsAdmin()?[grp("الإشراف",row("لوحة الإشراف","فتح",()=>window.kxAdminEntry()))]:[]),grp("المحظورون",...(blk.length?blk:[row("لا يوجد محظورون","",()=>{})])),grp("شبكة الترحيل (تُطبَّق بعد إعادة فتح الصفحة)",...net),grp("خوادم الوسائط (Blossom) — الأول أساسي والبقية نسخ احتياطية",...bl),grp("حول",row("kalimat — كلمات","نسخة تجريبية",()=>{}))]);
 }
 /* ---------- delete / edit / threaded comments ---------- */
 const dels=new Map();
