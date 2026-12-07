@@ -45,7 +45,7 @@ function setKey(s){
 }
 function logout(){
   if(sk&&!confirm("سيُحذف المفتاح من هذا الجهاز. تأكد أنك نسخت مفتاحك الخاص (nsec) وإلا ستفقد حسابك. المتابعة؟"))return;
-  sk=null;pk=null;KVault.clear();KVault.clearLegacy();KVault.sessionClear();ui();renderLogin()
+  sk=null;pk=null;KVault.clear();KVault.clearDevice();KVault.clearLegacy();KVault.sessionClear();ui();renderLogin()
 }
 function vDialog(title,...kids){
   const d=el("dialog",{className:"kvd"});
@@ -54,19 +54,25 @@ function vDialog(title,...kids){
   document.body.append(d);d.showModal();return d;
 }
 function askSavePassword(s,note){
-  const p1=el("input",{type:"password",placeholder:"كلمة مرور (8 أحرف فأكثر)",autocomplete:"new-password",dir:"ltr"});
+  const p1=el("input",{type:"password",placeholder:"كلمة مرور (اختيارية)",autocomplete:"new-password",dir:"ltr"});
   const p2=el("input",{type:"password",placeholder:"أعد كتابة كلمة المرور",autocomplete:"new-password",dir:"ltr"});
   const msg=el("p",{className:"w"});
-  const d=vDialog("حماية المفتاح بكلمة مرور",
-    el("p",{textContent:note||"يُشفَّر مفتاحك على هذا الجهاز بكلمة مرور تختارها. لا نستطيع استرجاعها إن نسيتها، فاحتفظ بنسخة من مفتاحك الخاص."}),
+  const done=d=>{KVault.clearLegacy();KVault.sessionClear();d.close();if($("#dLogin").open)renderLogin()};
+  const d=vDialog("البقاء مسجلاً على هذا الجهاز",
+    el("p",{textContent:note||"يُحفظ مفتاحك مشفّراً على هذا الجهاز فتبقى مسجلاً حتى تخرج بنفسك. لا تنسَ نسخ مفتاحك الخاص (nsec) احتياطياً."}),
+    el("small",{textContent:"للأمان الأعلى: اختر كلمة مرور (8 أحرف فأكثر) وستُطلب عند كل فتح للتطبيق. اتركها فارغة للبقاء مسجلاً دائماً."}),
     p1,p2,
-    el("button",{className:"b",textContent:"حفظ مشفّراً",onclick:async e=>{
-      if(p1.value!==p2.value){msg.textContent="كلمتا المرور غير متطابقتين";return}
-      const btn=e.currentTarget;btn.disabled=true;msg.textContent="جارٍ التشفير…";
-      try{await KVault.save(s,pk,p1.value);KVault.clearLegacy();KVault.sessionClear();d.close();if($("#dLogin").open)renderLogin()}
-      catch(err){msg.textContent=err.message||"تعذّر الحفظ";btn.disabled=false}
+    el("button",{className:"b",textContent:"حفظ",onclick:async e=>{
+      const btn=e.currentTarget;
+      if(p1.value&&p1.value!==p2.value){msg.textContent="كلمتا المرور غير متطابقتين";return}
+      btn.disabled=true;msg.textContent="جارٍ الحفظ…";
+      try{
+        if(p1.value){await KVault.save(s,pk,p1.value);await KVault.clearDevice()}
+        else await KVault.saveDevice(s,pk);
+        done(d)
+      }catch(err){msg.textContent=err.message||"تعذّر الحفظ";btn.disabled=false}
     }}),
-    el("button",{className:"b g",textContent:"هذه الجلسة فقط (بدون حفظ دائم)",onclick:()=>{KVault.sessionSave(s);KVault.clearLegacy();d.close()}}),
+    el("button",{className:"b g",textContent:"هذه الجلسة فقط (لا يُحفظ)",onclick:()=>{KVault.sessionSave(s);KVault.clearLegacy();d.close()}}),
     msg);
 }
 function askUnlock(){
@@ -75,7 +81,7 @@ function askUnlock(){
   const msg=el("p",{className:"w"});
   const go=async e=>{
     const btn=e&&e.currentTarget;if(btn)btn.disabled=true;msg.textContent="جارٍ فك التشفير…";
-    try{const k=await KVault.unlock(p.value);d.close();setKey(k);if($("#dLogin").open)renderLogin()}
+    try{const k=await KVault.unlock(p.value);d.close();setKey(k);if($("#dLogin").open)renderLogin();setTimeout(()=>{if(confirm("هل تريد البقاء مسجلاً دون طلب كلمة المرور في كل مرة؟ (يمكنك إعادة تفعيلها من الإعدادات)"))KVault.saveDevice(k,KVault.meta()&&KVault.meta().pub||pk).then(()=>toast("سيبقى حسابك مفتوحاً على هذا الجهاز")).catch(()=>toast("تعذّر الحفظ"))},400)}
     catch(err){msg.textContent=err.message||"تعذّر الفتح";if(btn)btn.disabled=false}
   };
   p.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
@@ -734,6 +740,7 @@ function openSet(){
     acc.push(row("تسجيل الخروج","",()=>{logout();closePage()}));
   }else acc.push(row("تسجيل الدخول","›",()=>{renderLogin();$("#dLogin").showModal()}));
   const devRow=row("تفعيل إشعارات الجهاز",("Notification" in window&&Notification.permission==="granted")?"مفعّل":"تفعيل",async e=>{const t=e.currentTarget.lastChild;t.textContent="…";t.textContent=await enableDeviceNotes()});
+  const secRow=sk?(KVault.meta()?row("كلمة المرور على هذا الجهاز","إزالة والبقاء مسجلاً",async()=>{try{await KVault.saveDevice(sk,pk);toast("سيبقى حسابك مفتوحاً");openSet()}catch{toast("تعذّر الحفظ")}}):row("حماية بكلمة مرور","إضافة",()=>askSavePassword(sk,"اختر كلمة مرور لحماية مفتاحك. ستُطلب عند كل فتح للتطبيق."))):null;
   const blk=[...blocked].map(q=>row(nmOf(q),"إلغاء الحظر",()=>{unblock(q);openSet()}));
   const snd=row("تشغيل الصوت تلقائياً",ls("snd")=="1"?"مفعّل":"متوقف",e=>{const on=ls("snd")!="1";ls("snd",on?"1":"0");muted=!on;e.currentTarget.lastChild.textContent=on?"مفعّل":"متوقف"});
   const net=RELAYS.map(u=>row(u,"حذف",()=>{if(RELAYS.length<2)return;RELAYS=RELAYS.filter(x=>x!=u);ls("relays",JSON.stringify(RELAYS));openSet()}));
@@ -742,7 +749,7 @@ function openSet(){
   const bl=BLOSSOMS.map((u,i)=>row(u,i?"حذف":"أساسي",()=>{if(!i||BLOSSOMS.length<2)return;BLOSSOMS=BLOSSOMS.filter(x=>x!=u);ls("blossoms",JSON.stringify(BLOSSOMS));openSet()}));
   const bi=el("input",{className:"si",placeholder:"https://… خادم وسائط جديد",dir:"ltr"});
   bl.push(el("div",{className:"sr"},bi),row("إضافة خادم وسائط","+",()=>{const v=bi.value.trim().replace(/\/+$/,"");if(/^https:\/\/[^\s/?#]+$/.test(v)&&!BLOSSOMS.includes(v)){BLOSSOMS.push(v);ls("blossoms",JSON.stringify(BLOSSOMS));openSet()}}));
-  page("إعدادات kalimat",[grp("الحساب",...acc),grp("التفضيلات",snd),grp("إشعارات الجهاز",devRow),...(window.kxIsAdmin&&window.kxIsAdmin()?[grp("الإشراف",row("لوحة الإشراف","فتح",()=>window.kxAdminEntry()))]:[]),grp("المحظورون",...(blk.length?blk:[row("لا يوجد محظورون","",()=>{})])),grp("شبكة الترحيل (تُطبَّق بعد إعادة فتح الصفحة)",...net),grp("خوادم الوسائط (Blossom) — الأول أساسي والبقية نسخ احتياطية",...bl),grp("حول",row("kalimat — كلمات","نسخة تجريبية",()=>{}))]);
+  page("إعدادات kalimat",[grp("الحساب",...acc),grp("التفضيلات",snd),grp("إشعارات الجهاز",devRow),...(secRow?[grp("أمان الحساب",secRow)]:[]),...(window.kxIsAdmin&&window.kxIsAdmin()?[grp("الإشراف",row("لوحة الإشراف","فتح",()=>window.kxAdminEntry()))]:[]),grp("المحظورون",...(blk.length?blk:[row("لا يوجد محظورون","",()=>{})])),grp("شبكة الترحيل (تُطبَّق بعد إعادة فتح الصفحة)",...net),grp("خوادم الوسائط (Blossom) — الأول أساسي والبقية نسخ احتياطية",...bl),grp("حول",row("kalimat — كلمات","نسخة تجريبية",()=>{}))]);
 }
 /* ---------- delete / edit / threaded comments ---------- */
 const dels=new Map();
@@ -1084,13 +1091,15 @@ RELAYS.forEach(open1);
 sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:100}],addCard);
 ui();
 /* استعادة الجلسة: خزنة مشفرة → ترحيل مفتاح قديم نصي → جلسة مؤقتة */
-(function bootKey(){
+(async function bootKey(){
   try{
     if(KVault.meta()){askUnlock();return}
+    const dk=await KVault.unlockDevice();
+    if(dk){setKey(dk);return}
     const old=KVault.legacy();
     if(old){
       const d=NT.nip19.decode(old);
-      if(d.type=="nsec"){setKey(d.data);askSavePassword(d.data,"كان مفتاحك محفوظاً دون تشفير على هذا الجهاز. اختر كلمة مرور لحفظه مشفّراً (سيُحذف النص الصريح بعد الحفظ).");return}
+      if(d.type=="nsec"){setKey(d.data);try{await KVault.saveDevice(d.data,pk);KVault.clearLegacy()}catch{askSavePassword(d.data)}return}
     }
     const t=KVault.sessionLoad();if(t)setKey(t);
   }catch{}

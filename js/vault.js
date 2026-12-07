@@ -82,7 +82,52 @@
   function sessionLoad() { try { var h = sessionStorage.getItem("kvs"); return h ? unhex(h) : null; } catch (e) { return null; } }
   function sessionClear() { try { sessionStorage.removeItem("kvs"); } catch (e) {} }
 
+
+  /* ---------- وضع الجهاز: مفتاح AES غير قابل للتصدير داخل IndexedDB، بلا كلمة مرور ----------
+     يبقي المستخدم مسجلاً بعد إغلاق التطبيق. الحماية أقل من كلمة المرور: يمنع قراءة المفتاح من ملفات الجهاز أو النسخ الاحتياطي،
+     لكن لا يمنع كوداً خبيثاً يعمل داخل الصفحة نفسها. */
+  function idb() {
+    return new Promise(function (res, rej) {
+      var r;
+      try { r = indexedDB.open("kvault", 1); } catch (e) { return rej(e); }
+      r.onupgradeneeded = function () { r.result.createObjectStore("k"); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function idbOp(mode, fn) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction("k", mode), st = tx.objectStore("k"), out = fn(st);
+        tx.oncomplete = function () { db.close(); res(out && out.result); };
+        tx.onerror = tx.onabort = function () { db.close(); rej(tx.error); };
+      });
+    });
+  }
+  async function saveDevice(sk, pubHex) {
+    var key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: enc.encode(pubHex) }, key, sk);
+    await idbOp("readwrite", function (st) { return st.put({ key: key, iv: iv, ct: ct, pub: pubHex }, "dev"); });
+    clear();                       // لا نترك خزنة كلمة مرور قديمة بجانبها
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  }
+  async function deviceMeta() {
+    try { var o = await idbOp("readonly", function (st) { return st.get("dev"); }); return o && o.pub ? o : null; } catch (e) { return null; }
+  }
+  async function unlockDevice() {
+    var o = await deviceMeta();
+    if (!o) return null;
+    try {
+      var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: o.iv, additionalData: enc.encode(o.pub) }, o.key, o.ct);
+      var u = new Uint8Array(pt);
+      return u.length === 32 ? u : null;
+    } catch (e) { return null; }
+  }
+  async function clearDevice() { try { await idbOp("readwrite", function (st) { return st.delete("dev"); }); } catch (e) {} }
+
   window.KVault = {
+    saveDevice: saveDevice, deviceMeta: deviceMeta, unlockDevice: unlockDevice, clearDevice: clearDevice,
     save: save, meta: meta, unlock: unlock, clear: clear,
     legacy: legacy, clearLegacy: clearLegacy,
     sessionSave: sessionSave, sessionLoad: sessionLoad, sessionClear: sessionClear,
