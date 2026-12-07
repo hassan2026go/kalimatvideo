@@ -9,7 +9,7 @@
   "use strict";
 
   /* ============ إعدادات ============ */
-  const ADMIN_NPUB = "npub1kl5l6l43t9uu5aeu4g9h34sjt8l5csjkvrz8tfzgze385xh9vvvseae9wt";
+  const ADMIN_NPUB = (window.KALIMAT_CONFIG && window.KALIMAT_CONFIG.ADMIN_NPUB) || "";
   const CFG_D = "kalimat-config";
   const PREFIX = "KCALL1:";
   const TWO_DAYS = 2 * 24 * 3600;
