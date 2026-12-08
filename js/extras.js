@@ -121,10 +121,41 @@
     pc.ontrack = (e) => { $q("#kRemote").srcObject = e.streams[0]; };
     pc.onconnectionstatechange = () => {
       if (!C || C.pc !== pc) return;
-      if (pc.connectionState === "connected") { C.connected = true; setStatus("متصل"); }
+      if (pc.connectionState === "connected") { C.connected = true; setStatus("متصل"); describeRoute(pc); }
       if (pc.connectionState === "failed") { toast("تعذّر الاتصال المباشر بين الطرفين"); endCall(true); }
     };
     return pc;
+  }
+  /* يبيّن هل المكالمة مباشرة أم عبر خادم TURN (للتأكد أن الخادم الوسيط يعمل فعلاً) */
+  async function describeRoute(pc) {
+    try {
+      const st = await pc.getStats();
+      let pair = null, locals = {};
+      st.forEach((r) => { if (r.type === "local-candidate") locals[r.id] = r; });
+      st.forEach((r) => { if (r.type === "candidate-pair" && (r.selected || (r.nominated && r.state === "succeeded"))) pair = r; });
+      const lc = pair && locals[pair.localCandidateId];
+      if (!lc || !C || C.pc !== pc) return;
+      setStatus(lc.candidateType === "relay" ? "متصل (عبر خادم وسيط TURN)" : "متصل (مباشر)");
+    } catch (e) {}
+  }
+  /* اختبار خوادم الاتصال: يجمع المرشحين ويخبرك هل STUN وTURN يعملان بالبيانات المدخلة */
+  function testIce(servers) {
+    return new Promise((resolve) => {
+      const found = { host: 0, srflx: 0, relay: 0 }, errs = [];
+      let pc;
+      try { pc = new RTCPeerConnection({ iceServers: servers }); } catch (e) { return resolve({ found, errs: [String(e && e.message || e)] }); }
+      let done = false;
+      const fin = () => { if (done) return; done = true; try { pc.close(); } catch (e) {} resolve({ found, errs }); };
+      pc.createDataChannel("t");
+      pc.onicecandidate = (e) => {
+        if (!e.candidate) return fin();
+        const m = / typ (host|srflx|relay)/.exec(e.candidate.candidate);
+        if (m) found[m[1]]++;
+      };
+      pc.onicecandidateerror = (e) => { errs.push((e.url || "?") + " → " + (e.errorCode || "") + " " + (e.errorText || "")); };
+      pc.createOffer().then((o) => pc.setLocalDescription(o)).catch((e) => { errs.push(String(e && e.message || e)); fin(); });
+      setTimeout(fin, 9000);
+    });
   }
   function waitIce(pc) {
     return new Promise((res) => {
@@ -402,24 +433,46 @@
     const stun = [], turn = [];
     list.forEach((line) => {
       if (/^stun:/.test(line)) stun.push(line);
-      else if (/^turn:/.test(line)) {
+      else if (/^turns?:/.test(line)) {
         const [urls, username, credential] = line.split("|");
-        if (urls && username && credential) turn.push({ urls, username, credential });
+        const list = (urls || "").split(",").map((x) => x.trim()).filter((x) => /^turns?:[^\s|]+$/.test(x));
+        if (list.length && username && credential) turn.push({ urls: list.length === 1 ? list[0] : list, username: username.trim(), credential: credential.trim() });
       }
     });
     return { stun, turn };
   }
 
+  /* تنقية خوادم الاتصال القادمة من الإعدادات: شكل صارم وعدد محدود */
+  function cleanIce(stun, turn) {
+    const ice = [], ok = (u, re) => typeof u === "string" && re.test(u) && u.length < 200;
+    const st = (Array.isArray(stun) ? stun : []).filter((u) => ok(u, /^stun:[^\s]+$/)).slice(0, 4);
+    if (st.length) ice.push({ urls: st });
+    (Array.isArray(turn) ? turn : []).slice(0, 4).forEach((t) => {
+      if (!t || typeof t.username !== "string" || typeof t.credential !== "string") return;
+      const us = [].concat(t.urls).filter((u) => ok(u, /^turns?:[^\s]+$/)).slice(0, 4);
+      if (us.length) ice.push({ urls: us.length === 1 ? us[0] : us, username: t.username.slice(0, 200), credential: t.credential.slice(0, 200) });
+    });
+    return ice;
+  }
+  /* آخر إعدادات اتصال معروفة تُحمَّل فوراً حتى تعمل أول مكالمة قبل وصول الإعدادات من المرحّل */
+  try {
+    const saved = JSON.parse(localStorage.getItem("kx-ice") || "null");
+    if (Array.isArray(saved) && saved.length) {
+      const stunU = [], turnU = [];
+      saved.forEach((x) => { if (x && x.username) turnU.push(x); else if (x) stunU.push(...[].concat(x.urls)); });
+      const clean = cleanIce(stunU, turnU);
+      if (clean.length) ICE = clean;
+    }
+  } catch (e) {}
   function applyCfg(c) {
     if (!c || (c.ts || 0) <= (cfg.ts || 0)) return;
     cfg = c;
     (c.relays || []).slice(0, 8).forEach((u) => {
       if (/^wss:\/\//.test(u) && !RELAYS.includes(u)) { RELAYS.push(u); window.open1(u); }
     });
-    const ice = [];
-    if (c.stun && c.stun.length) ice.push({ urls: c.stun });
-    (c.turn || []).forEach((t) => ice.push({ urls: t.urls, username: t.username, credential: t.credential }));
+    const ice = cleanIce(c.stun, c.turn);
     ICE = ice.length ? ice : [{ urls: ["stun:stun.l.google.com:19302"] }];
+    try { localStorage.setItem("kx-ice", JSON.stringify(ice)); } catch (e) {}
     showAnnouncement(c.announcement || "");
   }
 
@@ -519,25 +572,41 @@
     const btn = (t, fn, cls) => { const b = document.createElement("button"); b.className = cls || "b"; b.textContent = t; b.onclick = fn; b.style.marginTop = "6px"; return b; };
 
     const relaysTa = area((cfg.relays || []).join("\n"), 5, "wss://relay.example.com");
-    const iceLines = [].concat(cfg.stun || [], (cfg.turn || []).map((t) => t.urls + "|" + t.username + "|" + t.credential));
+    const iceLines = [].concat(cfg.stun || [], (cfg.turn || []).map((t) => [].concat(t.urls).join(",") + "|" + t.username + "|" + t.credential));
     const iceTa = area(iceLines.join("\n"), 4, "stun:host:3478\nturn:host:3478|user|pass");
     const annTa = area(cfg.announcement || "", 3, "اكتب إعلاناً يظهر للجميع، واتركه فارغاً لإخفائه");
     const repBox = document.createElement("div");
+    const testOut = document.createElement("p"); testOut.style.cssText = "white-space:pre-wrap;direction:rtl;font-size:13px";
 
     d.append(
       Object.assign(document.createElement("p"), { className: "w", textContent: "هذه اللوحة للمشرف فقط. كل ما تنشره هنا يصل لجميع المستخدمين تلقائياً." }),
       h("المرحّلات (Relays)"), relaysTa,
       btn("نشر المرحّلات للجميع", () => publishCfg({ relays: lines(relaysTa.value).filter((u) => /^wss:\/\//.test(u)) })),
-      h("خوادم الاتصال للمكالمات"), iceTa,
+      h("خوادم الاتصال للمكالمات"),
+      Object.assign(document.createElement("p"), { className: "w", textContent: "سطر لكل خادم. STUN: stun:host:3478 — TURN: turn:host:3478|المستخدم|كلمة_السر (يمكن فصل عدة روابط بفاصلة، ويدعم turns: لمنفذ 443 المشفّر). تنبيه: هذه البيانات تُنشر علناً عبر نوستر فاستخدم حساباً مخصصاً قابلاً لتغيير كلمة سره." }),
+      iceTa,
+      btn("اختبار الخوادم قبل النشر", async (ev) => {
+        const b = ev.currentTarget; b.disabled = true; testOut.textContent = "جارٍ الاختبار (حتى 9 ثوانٍ)…";
+        const p = parseTurn(lines(iceTa.value));
+        const servers = []; if (p.stun.length) servers.push({ urls: p.stun }); p.turn.forEach((t) => servers.push(t));
+        const r = await testIce(servers);
+        const parts = ["مرشحو STUN (عنوانك العام): " + r.found.srflx, "مرشحو TURN (relay): " + r.found.relay];
+        let verdict = r.found.relay ? "✓ خادم TURN يعمل." : (p.turn.length ? "✗ لم يُنشأ أي مرشح TURN: تحقق من العنوان واسم المستخدم وكلمة السر." : "لم تُدخل خادم TURN.");
+        testOut.textContent = verdict + "\n" + parts.join(" · ") + (r.errs.length ? "\nأخطاء: " + r.errs.slice(0, 3).join(" | ") : "");
+        b.disabled = false;
+      }, "b g"),
+      testOut,
       btn("نشر خوادم الاتصال للجميع", () => { const p = parseTurn(lines(iceTa.value)); publishCfg({ stun: p.stun, turn: p.turn }); }),
       h("الإعلان العام"), annTa,
       btn("نشر الإعلان للجميع", () => publishCfg({ announcement: annTa.value.trim() })),
       h("البلاغات"), repBox,
       btn("تحديث البلاغات", () => loadReports(repBox), "b g"),
       h("الأمان"),
-      btn("تغيير الرمز السري", async () => {
-        const c = prompt("الرمز الجديد (4 أرقام):");
-        if (c && /^\d{4}$/.test(c)) { localStorage.setItem("kx-ah", await sha(c + ADMIN_HEX)); toast("تم تغيير الرمز"); }
+      btn("تغيير الرمز السري", () => {
+        const inp = document.createElement("input"); inp.type = "password"; inp.inputMode = "numeric"; inp.maxLength = 4; inp.dir = "ltr"; inp.placeholder = "الرمز الجديد (4 أرقام)";
+        const ok = document.createElement("button"); ok.className = "b"; ok.textContent = "حفظ";
+        const dd = window.vDialog("تغيير الرمز السري", inp, ok);
+        ok.onclick = async () => { if (/^\d{4}$/.test(inp.value)) { localStorage.setItem("kx-ah", await sha(inp.value + ADMIN_HEX)); dd.close(); toast("تم تغيير الرمز"); } };
       }, "b g"),
       btn("إغلاق", () => d.close(), "b g")
     );
