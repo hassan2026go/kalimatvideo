@@ -395,3 +395,5 @@ html:has(video:fullscreen) #feed,html:has(.card:fullscreen) #feed{scroll-snap-ty
 @media(prefers-reduced-motion:reduce){.ph .install-pill{animation:none}}
 
 html,body,#feed,.pg,dialog{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+
+.cm .snd{display:block;font-size:11px;opacity:.7;margin-bottom:2px}
