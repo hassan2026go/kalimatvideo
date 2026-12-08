@@ -2,11 +2,11 @@
    - تخزين مؤقت للقشرة (يعمل دون اتصال)
    - تنقّل: الشبكة أولاً ثم النسخة المخزنة | ملفات التطبيق: تحديث أثناء العرض (stale-while-revalidate)
    - إشعارات خلفية دورية (Periodic Background Sync) على أندرويد للتطبيق المثبّت */
-const V = "kalimat-v7";
+const V = "kalimat-v9";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest",
   "./css/app.css", "./img/logo.jpg", "./img/bg.jpg",
-  "./js/loader.js", "./js/config.js", "./js/vault.js", "./js/main.js", "./js/extras.js",
+  "./js/loader.js", "./js/config.js", "./js/vault.js", "./js/main.js", "./js/extras.js", "./js/back.js",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
   "./vendor/nostr.bundle.js", "./vendor/hls.min.js"
 ];
