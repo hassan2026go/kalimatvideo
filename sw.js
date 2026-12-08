@@ -2,7 +2,7 @@
    - تخزين مؤقت للقشرة (يعمل دون اتصال)
    - تنقّل: الشبكة أولاً ثم النسخة المخزنة | ملفات التطبيق: تحديث أثناء العرض (stale-while-revalidate)
    - إشعارات خلفية دورية (Periodic Background Sync) على أندرويد للتطبيق المثبّت */
-const V = "kalimat-v11";
+const V = "kalimat-v12";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest",
   "./css/app.css", "./img/logo.jpg", "./img/bg.jpg",
@@ -128,6 +128,18 @@ async function checkNotes() {
 }
 
 self.addEventListener("periodicsync", (e) => { if (e.tag === "kx-notes") e.waitUntil(checkNotes()); });
+
+/* Web Push بلا حمولة: الخادم لا يعرف المحتوى، فنعرض إشعاراً عاماً (إلا إن كان التطبيق ظاهراً أمام المستخدم) */
+self.addEventListener("push", (e) => {
+  e.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (list.some((c) => c.visibilityState === "visible")) return;
+    await self.registration.showNotification("kalimat", {
+      body: "لديك إشعار جديد", icon: "./icon-192.png", badge: "./icon-192.png",
+      tag: "kx-push", renotify: true, lang: "ar", dir: "rtl", data: { url: "./" }
+    });
+  })());
+});
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
