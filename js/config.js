@@ -5,5 +5,5 @@ window.KALIMAT_CONFIG = {
   ADMIN_NPUB: "npub1rvrsxzqxca27x60qqlrryhjpqrdn3ztws6kn2myr4jctsnc8refswagqy4",
   /* عنوان بوابة الإشعارات (Cloudflare Worker)، مثل: "https://kalimat-push.NAME.workers.dev"
      اتركه فارغاً لتعطيل الإشعارات الفورية. الشرح في worker/README.md */
-  PUSH_URL: ""
+  PUSH_URL: "https://kalimat-push.non1975-com.workers.dev"
 };
