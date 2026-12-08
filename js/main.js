@@ -17,12 +17,21 @@ const seen=new Set(),subs={},handlers={},socks=[],profiles={},cnt={};
 let oldestFeedTime=0,olderFeedCursor=0,olderFeedBusy=false;
 
 /* ---------- relays ---------- */
-const retry={};
+const retry={},vok=new Map();
+/* التحقق من التوقيع مكلف؛ نخزّن (id→sig) للأحداث التي تحققنا منها، ونكتفي عند التكرار بالتأكد أن المحتوى يطابق id وأن sig هو نفسه */
+function goodEvent(e){
+  if(!e||typeof e.id!=="string")return false;
+  const c=vok.get(e.id);
+  if(c&&c===e.sig&&typeof NT.getEventHash==="function"){try{return NT.getEventHash(e)===e.id}catch{return false}}
+  if(!NT.verifyEvent(e))return false;
+  if(vok.size>4000)vok.delete(vok.keys().next().value);
+  vok.set(e.id,e.sig);return true;
+}
 function open1(u){
   let w;try{w=new WebSocket(u)}catch{return}
   w.onopen=()=>{retry[u]=0;Object.values(subs).forEach(s=>w.send(s))};
   /* لا يُقبل أي حدث من مرحّل قبل التحقق من توقيعه وهويته (يمنع انتحال الكتّاب من مرحّل خبيث) */
-  w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m[0]=="EVENT"&&handlers[m[1]]&&m[2]&&NT.verifyEvent(m[2]))handlers[m[1]](m[2])}catch{}};
+  w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m[0]=="EVENT"&&handlers[m[1]]&&m[2]&&goodEvent(m[2]))handlers[m[1]](m[2])}catch{}};
   w.onclose=()=>{const i=socks.indexOf(w);if(i>-1)socks.splice(i,1);if(!RELAYS.includes(u))return;const n=retry[u]=(retry[u]||0)+1;setTimeout(()=>open1(u),Math.min(60000,3000*2**Math.min(n,5)))};
   socks.push(w);
 }
@@ -139,11 +148,23 @@ const obs=new IntersectionObserver(es=>es.forEach(e=>{
   if(e.intersectionRatio>=.65){pauseOthers(v);load(v);v.muted=muted;v.play().catch(()=>{})}else v.pause();
 }),{threshold:.65});
 
+const obs2=new IntersectionObserver(es=>es.forEach(e=>{
+  if(e.isIntersecting)return;
+  const v=e.target.querySelector("video");
+  if(v&&v.dataset.l)unload(v);
+}),{rootMargin:"200% 0px 200% 0px"});
+const unobs=c=>{obs.unobserve(c);obs2.unobserve(c)};
+function unload(v){
+  try{v.pause()}catch{}
+  if(v._h){try{v._h.destroy()}catch{}v._h=null}
+  v.removeAttribute("src");try{v.load()}catch{}
+  delete v.dataset.l;
+}
 function pauseOthers(v){document.querySelectorAll("#feed video").forEach(x=>{if(x!==v&&!x.paused)x.pause()})}
 document.addEventListener("play",e=>{if(e.target&&e.target.tagName==="VIDEO")pauseOthers(e.target)},true);
 function load(v){
   if(v.dataset.l)return;v.dataset.l=1;const u=v.dataset.src;
-  if(/\.m3u8/i.test(u)&&window.Hls&&Hls.isSupported()){const h=new Hls();h.loadSource(u);h.attachMedia(v)}
+  if(/\.m3u8/i.test(u)&&window.Hls&&Hls.isSupported()){const h=new Hls();v._h=h;h.loadSource(u);h.attachMedia(v)}
   else v.src=u;
 }
 function media(ev){
@@ -212,8 +233,9 @@ function addCard(ev,rp){
   card.dataset.pk=ev.pubkey;card.dataset.t=rp?rp.created_at:ev.created_at;card.dataset.id=ev.id;
   {const h=hidd.get(ev.id);if(h&&h.pk==ev.pubkey&&h.on)card.dataset.hid="1"}
   const f=$("#feed");$("#empty")&&$("#empty").remove();
-  const next=[...f.children].find(c=>+c.dataset.t<ev.created_at);
-  f.insertBefore(card,next||null);obs.observe(card);wantProfile(ev.pubkey);applyTab();wantCounts();
+  let next=null;
+  for(let c=f.lastElementChild;c;c=c.previousElementSibling){if(+c.dataset.t<ev.created_at)next=c;else break}
+  f.insertBefore(card,next);obs.observe(card);obs2.observe(card);wantProfile(ev.pubkey);applyCard(card);wantCounts();
 }
 async function follow(p,b){
   if(!ok())return;
@@ -228,6 +250,11 @@ async function follow(p,b){
   try{const ev=await sign({kind:3,created_at:now(),content:c3,tags:[...[...follows].map(x=>["p",x]),["t",TAG]]});publish(ev);c3t=ev.created_at;document.querySelectorAll(".follow-profile").forEach(x=>{if(x.dataset.followPk===p)x.remove()});if(b)b.style.display="none"}
   catch(e){follows.delete(p);if(b){b.disabled=false;b.textContent="متابعة"}toast("تعذّرت المتابعة؛ حاول مجدداً")}
   applyTab();
+}
+function applyCard(c){
+  const f=follows.has(c.dataset.pk);
+  c.style.display=(tab=="fol"&&!f)||(c.dataset.hid&&c.dataset.pk!=pk)?"none":"";
+  const b=c.querySelector(".fb");if(b)b.style.display=f||c.dataset.pk==pk?"none":"";
 }
 function applyTab(){
   document.querySelectorAll(".card").forEach(c=>{
@@ -318,12 +345,12 @@ function showTag(t){
   curTag=t;resetFeed("جارٍ البحث عن #"+t+"…");
   const b=$("#tagbar");b.hidden=false;
   b.replaceChildren(el("button",{className:"chip",textContent:"#"+t+"  ✕",onclick:clearTag}));
-  sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:300}],addCard);
+  sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:120}],addCard);
   $("#dS").close();$("#dP").close();
 }
 function clearTag(){
   curTag=null;resetFeed("kalimat — جارٍ جلب المنشورات…");$("#tagbar").hidden=true;
-  sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:100}],addCard);
+  sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:50}],addCard);
 }
 function openPeopleList(p,mode){
   const isFollowers=mode==="followers";
@@ -447,7 +474,18 @@ function wantProfile(p){
 }
 
 /* ---------- publish ---------- */
-let selectedMediaBytes=null, selectedMediaFile=null, selectedMediaError="";
+let selectedMediaBytes=null, selectedMediaFile=null, selectedMediaError="", lastUploadMime="", onUploadProgress=null;
+async function shrinkImage(buf,type){
+  const bmp=await createImageBitmap(new Blob([buf],{type}));
+  const sc=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+  const w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;
+  const out=type==="image/jpeg"?"image/jpeg":"image/webp";
+  cv.getContext("2d").drawImage(bmp,0,0,w,h);if(bmp.close)bmp.close();
+  const b=await new Promise(r=>cv.toBlob(r,out,.85));
+  if(!b||b.type!==out)return null;
+  return {bytes:await b.arrayBuffer(),type:out};
+}
 async function snapshotSelectedFile(file){
   selectedMediaBytes=null;selectedMediaFile=file;selectedMediaError="";
   if(!file)return;
@@ -472,20 +510,31 @@ async function upload(file){
   if(!/^image\//.test(guessedType)&&!/^video\//.test(guessedType)&&guessedType!="application/x-mpegURL")throw new Error("تعذّر تحديد نوع الملف؛ اختر صورة أو فيديو بصيغة معروفة");
   if(file.size>200*1024*1024)throw new Error("حجم الملف أكبر من 200 ميغابايت");
   if(!crypto.subtle)throw new Error("المتصفح لا يدعم التحقق الآمن المطلوب لرفع الملفات؛ افتح المنصة في Chrome");
-  const bytes=selectedMediaBytes;
+  let bytes=selectedMediaBytes,outType=guessedType;
+  /* تصغير الصور الكبيرة قبل الرفع: يوفر بيانات الرافع والمشاهدين (حتى 1600px، جودة 85%) */
+  if(/^image\/(jpeg|png)$/.test(guessedType)&&bytes.byteLength>500*1024){
+    try{const r=await shrinkImage(bytes,guessedType);if(r&&r.bytes.byteLength<bytes.byteLength*0.9){bytes=r.bytes;outType=r.type}}catch{}
+  }
+  lastUploadMime=outType;
+  const blob=new Blob([bytes],{type:outType});
   const h=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
   const auth=await sign({kind:24242,created_at:now(),content:"Upload file to Blossom",tags:[["t","upload"],["x",h],["expiration",String(now()+600)]]});
   const token=btoa(unescape(encodeURIComponent(JSON.stringify(auth))));
-  const putTo=async srv=>{
-    let response;
-    try{response=await fetch(srv+"/upload",{method:"PUT",headers:{Authorization:"Nostr "+token,"Content-Type":guessedType},body:new Blob([bytes],{type:guessedType})})}
-    catch(e){throw new Error("تعذّر الاتصال بخادم الوسائط "+srv)}
-    if(!response.ok){let detail="";try{detail=(await response.text()).slice(0,180)}catch{};throw new Error("رفض الخادم الملف ("+response.status+"). "+detail)}
-    let data;try{data=await response.json()}catch{throw new Error("خادم الرفع لم يُرجع رابط الملف")}
-    const u=data.url||data.sha256&&(`${srv}/${data.sha256}`);
-    if(!u||!/^https:\/\//i.test(u))throw new Error("خادم الرفع لم يُرجع رابط HTTPS صالحاً");
-    return u;
-  };
+  const putTo=srv=>new Promise((resolve,reject)=>{
+    const x=new XMLHttpRequest();x.open("PUT",srv+"/upload");
+    x.setRequestHeader("Authorization","Nostr "+token);x.setRequestHeader("Content-Type",outType);
+    x.upload.onprogress=e=>{if(e.lengthComputable&&onUploadProgress)onUploadProgress(Math.round(e.loaded/e.total*100),srv)};
+    x.onerror=()=>reject(new Error("تعذّر الاتصال بخادم الوسائط "+srv));
+    x.onabort=()=>reject(new Error("أُلغي الرفع"));
+    x.onload=()=>{
+      if(x.status<200||x.status>=300)return reject(new Error("رفض الخادم الملف ("+x.status+"). "+String(x.responseText||"").slice(0,180)));
+      let data;try{data=JSON.parse(x.responseText)}catch{return reject(new Error("خادم الرفع لم يُرجع رابط الملف"))}
+      const u=data.url||data.sha256&&(`${srv}/${data.sha256}`);
+      if(!u||!/^https:\/\//i.test(u))return reject(new Error("خادم الرفع لم يُرجع رابط HTTPS صالحاً"));
+      resolve(u);
+    };
+    x.send(blob);
+  });
   let url=null,primary=null,lastErr=null;
   for(const srv of BLOSSOMS){
     try{url=await putTo(srv);primary=srv;break}catch(e){lastErr=e}
@@ -525,7 +574,7 @@ $("#go").onclick=async()=>{
   const st=$("#st");
   try{
     let u=$("#u").value.trim();const f=$("#f").files&&$("#f").files[0],c=$("#c").value.trim();
-    if(f){st.textContent="جارٍ رفع الملف إلى خدمة الوسائط…";u=await upload(f)}
+    if(f){st.textContent="جارٍ تجهيز الملف…";onUploadProgress=p=>{st.textContent="جارٍ رفع الملف… "+p+"%"};try{u=await upload(f)}finally{onUploadProgress=null}}
     if(!u&&!c){st.textContent="اكتب نصاً أو أرفق صورة أو فيديو";return}
     if(u&&!/^https:\/\//i.test(u)){st.textContent="الرابط يجب أن يبدأ بـ https";return}
     if(u&&!f&&!/\.(jpe?g|png|gif|webp|avif|bmp|mp4|m4v|mov|webm|ogv|m3u8)(?:[?#]|$)/i.test(u)){
@@ -533,7 +582,7 @@ $("#go").onclick=async()=>{
     }
     const tags=[["t",TAG],["client","kalimat"],...tagsForMentions(c),...(c.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>["t",x.slice(1).toLowerCase()])];
     let t={kind:1,created_at:now(),content:c,tags};
-    if(u){const m=f?((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name)):mime(u);t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...tags]}}
+    if(u){const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):mime(u);t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...tags]}}
     const ev=await sign(t);publish(ev);addCard(ev);
     st.textContent="تم إرسال المنشور إلى المرحّلات؛ قد يستغرق ظهوره لحظات";$("#dPost").close();$("#f").value="";selectedMediaBytes=null;selectedMediaFile=null;selectedMediaError="";$("#u").value="";$("#c").value="";$("#postPreview").replaceChildren();$("#postPreview").hidden=true;
   }catch(e){st.textContent="تعذّر النشر: "+(e&&e.message||e)}
@@ -564,8 +613,11 @@ function page(title,nodes){
   document.querySelectorAll("#feed video").forEach(v=>v.pause());
   pg.hidden=false;pg.scrollTop=0;
 }
-function closePage(){pg.hidden=true;pg.replaceChildren();setNav("nHome");document.querySelectorAll(".card").forEach(c=>{obs.unobserve(c);obs.observe(c)})}
+function closePage(){pg.hidden=true;pg.replaceChildren();setNav("nHome");document.querySelectorAll(".card").forEach(c=>{unobs(c);obs.observe(c);obs2.observe(c)})}
 const sc=id=>{const x=cnt[id]||{l:0,c:0};return x.l+x.c};
+const tobs=new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting)return;const v=e.target;tobs.unobserve(v);v.src=v.dataset.src+"#t=0.1"}),{rootMargin:"300px"});
+function lazyThumb(u){const v=el("video",{muted:true,preload:"metadata",playsInline:true});v.dataset.src=u;tobs.observe(v);return v}
 function openExplore(){
   setNav("nExplore");let mode="new";
   const si=el("input",{className:"si",placeholder:"ابحث بوسم #… أو معرّف npub…",enterKeyHint:"search"});
@@ -580,7 +632,7 @@ function openExplore(){
     if(!cs.length)g.append(el("p",{className:"mt",textContent:"لا منشورات بعد. كن أول من ينشر في kalimat!"}));
     cs.forEach(c=>{
       const m=c.querySelector("video,img.mi"),x=cnt[c.dataset.id]||{l:0,c:0},v=m&&m.tagName=="VIDEO";
-      const th=v?el("video",{src:m.dataset.src+"#t=0.1",muted:true,preload:"metadata",playsInline:true}):m?el("img",{src:m.src,loading:"lazy",alt:""}):el("div",{className:"tt",textContent:c.querySelector(".tx").textContent.slice(0,90)});
+      const th=v?lazyThumb(m.dataset.src):m?el("img",{src:m.src,loading:"lazy",alt:""}):el("div",{className:"tt",textContent:c.querySelector(".tx").textContent.slice(0,90)});
       g.append(el("div",{className:"tile",onclick:()=>{closePage();c.scrollIntoView()}},th,el("span",{className:"bd",textContent:v?"فيديو":m?"صورة":"نص"}),el("b",{textContent:"♥ "+x.l+"   ✎ "+x.c})));
     });
   };
@@ -755,7 +807,7 @@ function openSet(){
 const dels=new Map();
 const isDel=(id,p)=>!!(dels.get(id)&&dels.get(id).has(p));
 function markDel(id,p){if(!dels.has(id))dels.set(id,new Set());dels.get(id).add(p)}
-function removeCard(id){document.querySelectorAll(`.card[data-id="${id}"]`).forEach(c=>{obs.unobserve(c);c.remove()})}
+function removeCard(id){document.querySelectorAll(`.card[data-id="${id}"]`).forEach(c=>{unobs(c);c.remove()})}
 async function delEv(ev){
   const d=await sign({kind:5,created_at:now(),content:"",tags:[["e",ev.id],["k",String(ev.kind)],["t",TAG]]});
   publish(d);markDel(ev.id,ev.pubkey);removeCard(ev.id);
@@ -925,7 +977,7 @@ function openCom(ev){
 sub("del",[{kinds:[5],"#t":[TAG],limit:300}],e=>{
   e.tags.filter(t=>t[0]=="e").forEach(t=>{
     markDel(t[1],e.pubkey);
-    document.querySelectorAll(`.card[data-id="${t[1]}"]`).forEach(c=>{if(c.dataset.pk==e.pubkey){obs.unobserve(c);c.remove()}});
+    document.querySelectorAll(`.card[data-id="${t[1]}"]`).forEach(c=>{if(c.dataset.pk==e.pubkey){unobs(c);c.remove()}});
   });
 });
 document.documentElement.style.setProperty("--logo",'url("'+LOGO+'")');
@@ -982,7 +1034,7 @@ sub("hid",[{kinds:[30078],"#t":[TAG],limit:500}],e=>{
 });
 function block(p){
   blocked.add(p);ls("blk",JSON.stringify([...blocked]));
-  document.querySelectorAll(`.card[data-pk="${p}"]`).forEach(c=>{obs.unobserve(c);c.remove()});toast("تم الحظر");
+  document.querySelectorAll(`.card[data-pk="${p}"]`).forEach(c=>{unobs(c);c.remove()});toast("تم الحظر");
 }
 function unblock(p){blocked.delete(p);ls("blk",JSON.stringify([...blocked]));clearTag();toast("أُلغي الحظر")}
 function postMenu(ev){
@@ -1088,7 +1140,7 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))(()=>{const
 document.addEventListener("gesturestart",e=>e.preventDefault());
 document.addEventListener("touchmove",e=>{if(e.touches&&e.touches.length>1)e.preventDefault()},{passive:false});
 RELAYS.forEach(open1);
-sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:100}],addCard);
+sub("feed",[{kinds:[1,6,16,20,21,22],"#t":[TAG],limit:50}],addCard);
 ui();
 /* استعادة الجلسة: خزنة مشفرة → ترحيل مفتاح قديم نصي → جلسة مؤقتة */
 (async function bootKey(){
