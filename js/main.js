@@ -54,6 +54,7 @@ function setKey(s){
 }
 function logout(){
   if(sk&&!confirm("سيُحذف المفتاح من هذا الجهاز. تأكد أنك نسخت مفتاحك الخاص (nsec) وإلا ستفقد حسابك. المتابعة؟"))return;
+  if(window.kxChat)window.kxChat.reset();
   sk=null;pk=null;KVault.clear();KVault.clearDevice();KVault.clearLegacy();KVault.sessionClear();ui();renderLogin()
 }
 function vDialog(title,...kids){
@@ -409,42 +410,11 @@ function openProf(p){
   });
   wantProfile(p);$("#dP").showModal();
 }
-/* ---------- private messages (NIP-17) ---------- */
-const dms={};let dpeer=null;
-function dmIn(r){
-  const peer=r.pubkey==pk?(r.tags.find(t=>t[0]=="p")||[])[1]:r.pubkey;if(!peer||blocked.has(peer))return;
-  const a=dms[peer]=dms[peer]||[];if(a.some(x=>x.id==r.id))return;
-  a.push(r);a.sort((x,y)=>x.created_at-y.created_at);wantProfile(peer);
-  if($("#dD").open)renderDM();
-}
-function startDM(){
-  if(!sk)return;
-  sub("dm",[{kinds:[1059],"#p":[pk],since:now()-3*86400}],e=>{try{dmIn(NT.nip17.unwrapEvent(e,sk))}catch{}});
-}
-function openDM(p){if(!ok())return;dpeer=p||null;renderDM();$("#dD").showModal()}
-function renderDM(){
-  const L=$("#dl"),inp=$("#di"),sd=$("#ds");L.replaceChildren();
-  if(!sk){
-    L.append(el("p",{className:"w",textContent:"الرسائل الخاصة المشفّرة تتطلب الدخول بمفتاح خاص (لا عبر محفظة خارجية) في هذه النسخة."}));
-    inp.hidden=sd.hidden=true;return;
-  }
-  const nm=q=>(profiles[q]||{}).name||NT.nip19.npubEncode(q).slice(0,14)+"…";
-  if(!dpeer){
-    $("#dh").textContent="الرسائل الخاصة";inp.hidden=sd.hidden=true;
-    const ps=Object.keys(dms).sort((x,y)=>dms[y].at(-1).created_at-dms[x].at(-1).created_at);
-    if(!ps.length)L.append(el("p",{className:"cm",textContent:"لا رسائل بعد. افتح ملف أي مستخدم واضغط «رسالة خاصة»."}));
-    ps.forEach(q=>L.append(el("button",{className:"b g",textContent:nm(q)+": "+dms[q].at(-1).content.slice(0,30),onclick:()=>{dpeer=q;renderDM()}})));
-    return;
-  }
-  $("#dh").textContent=nm(dpeer);inp.hidden=sd.hidden=false;
-  (dms[dpeer]||[]).forEach(r=>L.append(el("p",{className:"cm"+(r.pubkey==pk?" me":""),textContent:r.content})));
-  L.append(el("button",{className:"b g",textContent:"← كل المحادثات",onclick:()=>{dpeer=null;renderDM()}}));
-  L.scrollTop=1e9;
-}
-$("#ds").onclick=()=>{
-  const t=$("#di").value.trim();if(!t||!dpeer||!sk)return;
-  try{NT.nip17.wrapManyEvents(sk,[{publicKey:dpeer},{publicKey:pk}],t).forEach(publish);$("#di").value=""}catch{}
-};
+/* ---------- الرسائل الخاصة والمجموعات: انظر js/chat.js ---------- */
+/* dmIn: نقطة دخول الرسائل المفكوكة؛ extras.js يعترضها لإشارات المكالمات ثم يمرّر الباقي */
+function dmIn(r){if(window.kxChat)window.kxChat.add(r)}
+function startDM(){if(window.kxChat)window.kxChat.start()}
+function openDM(p){if(!ok())return;if(window.kxChat)window.kxChat.open(p||null)}
 
 function shrink(file,n=200){
   return new Promise((res,rej)=>{
