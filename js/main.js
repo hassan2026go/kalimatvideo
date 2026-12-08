@@ -55,6 +55,7 @@ function setKey(s){
 function logout(){
   if(sk&&!confirm("سيُحذف المفتاح من هذا الجهاز. تأكد أنك نسخت مفتاحك الخاص (nsec) وإلا ستفقد حسابك. المتابعة؟"))return;
   if(window.kxChat)window.kxChat.reset();
+  if(ls("pushOn")=="1")disablePush(sk);
   sk=null;pk=null;KVault.clear();KVault.clearDevice();KVault.clearLegacy();KVault.sessionClear();ui();renderLogin()
 }
 function vDialog(title,...kids){
@@ -645,6 +646,48 @@ async function enableDeviceNotes(){
   ls("devNotes","1");
   return periodic?"تم التفعيل ✓ (فحص دوري في الخلفية، التوقيت يقرره النظام)":"تم التفعيل ✓ — الإشعارات تصل أثناء عمل التطبيق في الخلفية فقط (متصفحك لا يدعم الفحص الدوري)";
 }
+/* ---------- إشعارات فورية (Web Push عبر بوابة Cloudflare) ---------- */
+function pushUrl(){return((window.KALIMAT_CONFIG||{}).PUSH_URL||"").replace(/\/+$/,"")}
+function b64uToU8(b){b=b.replace(/-/g,"+").replace(/_/g,"/");const r=atob(b+"=".repeat((4-b.length%4)%4));return Uint8Array.from(r,c=>c.charCodeAt(0))}
+async function pushAuth(endpoint,what,key){
+  const t={kind:22242,created_at:now(),tags:[["relay","kalimat-push"],["u",endpoint]],content:what};
+  return key?NT.finalizeEvent(t,key):sign(t);
+}
+async function enablePush(){
+  const U=pushUrl();
+  if(!U)return "الإشعارات الفورية غير مُعدّة بعد";
+  if(!pk)return "سجّل الدخول أولاً";
+  if(!("PushManager" in window))return "متصفحك لا يدعم الإشعارات الفورية";
+  const perm=Notification.permission==="granted"?"granted":await Notification.requestPermission();
+  if(perm!=="granted")return "لم يُمنح إذن الإشعارات";
+  const r=await swReady();if(!r)return "تعذّر تفعيل خدمة الخلفية";
+  try{
+    const v=await(await fetch(U+"/vapid")).json();
+    const key=b64uToU8(v.key);
+    let sub=await r.pushManager.getSubscription();
+    if(sub){
+      const cur=sub.options&&sub.options.applicationServerKey?new Uint8Array(sub.options.applicationServerKey):null;
+      if(cur&&(cur.length!=key.length||cur.some((x,i)=>x!=key[i]))){await sub.unsubscribe();sub=null}
+    }
+    if(!sub)sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    const j=sub.toJSON();
+    const ev=await pushAuth(j.endpoint,"subscribe");
+    const res=await fetch(U+"/subscribe",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({subscription:j,event:ev})});
+    if(!res.ok)return "رفضت البوابة الاشتراك ("+res.status+")";
+    ls("pushOn","1");
+    return "تم التفعيل ✓ — ستصلك الإشعارات والتطبيق مغلق";
+  }catch(e){return "تعذّر التفعيل: "+(e&&e.message||e)}
+}
+async function disablePush(key){
+  const U=pushUrl();ls("pushOn","0");
+  try{
+    const r=await swReady();const sub=r&&await r.pushManager.getSubscription();
+    if(sub){
+      if(U&&(key||sk||window.nostr)){try{const ev=await pushAuth(sub.endpoint,"unsubscribe",key);await fetch(U+"/unsubscribe",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({endpoint:sub.endpoint,event:ev})})}catch{}}
+      await sub.unsubscribe();
+    }
+  }catch{}
+}
 function startNotes(){
   if(!pk)return;
   sub("mr",[{kinds:[6,16],authors:[pk],"#t":[TAG],limit:200}],e=>{const t=e.tags.find(x=>x[0]=="e");if(t)myRep.add(t[1])});
@@ -762,6 +805,7 @@ function openSet(){
     acc.push(row("تسجيل الخروج","",()=>{logout();closePage()}));
   }else acc.push(row("تسجيل الدخول","›",()=>{renderLogin();$("#dLogin").showModal()}));
   const devRow=row("تفعيل إشعارات الجهاز",("Notification" in window&&Notification.permission==="granted")?"مفعّل":"تفعيل",async e=>{const t=e.currentTarget.lastChild;t.textContent="…";t.textContent=await enableDeviceNotes()});
+  const pushRow=pushUrl()&&pk?row("إشعارات فورية (والتطبيق مغلق)",ls("pushOn")=="1"?"إيقاف":"تفعيل",async e=>{const t=e.currentTarget.lastChild;const on=ls("pushOn")=="1";t.textContent="…";if(on){await disablePush();t.textContent="تفعيل"}else{t.textContent=await enablePush()}}):null;
   const secRow=sk?(KVault.meta()?row("كلمة المرور على هذا الجهاز","إزالة والبقاء مسجلاً",async()=>{try{await KVault.saveDevice(sk,pk);toast("سيبقى حسابك مفتوحاً");openSet()}catch{toast("تعذّر الحفظ")}}):row("حماية بكلمة مرور","إضافة",()=>askSavePassword(sk,"اختر كلمة مرور لحماية مفتاحك. ستُطلب عند كل فتح للتطبيق."))):null;
   const blk=[...blocked].map(q=>row(nmOf(q),"إلغاء الحظر",()=>{unblock(q);openSet()}));
   const snd=row("تشغيل الصوت تلقائياً",ls("snd")=="1"?"مفعّل":"متوقف",e=>{const on=ls("snd")!="1";ls("snd",on?"1":"0");muted=!on;e.currentTarget.lastChild.textContent=on?"مفعّل":"متوقف"});
@@ -771,7 +815,7 @@ function openSet(){
   const bl=BLOSSOMS.map((u,i)=>row(u,i?"حذف":"أساسي",()=>{if(!i||BLOSSOMS.length<2)return;BLOSSOMS=BLOSSOMS.filter(x=>x!=u);ls("blossoms",JSON.stringify(BLOSSOMS));openSet()}));
   const bi=el("input",{className:"si",placeholder:"https://… خادم وسائط جديد",dir:"ltr"});
   bl.push(el("div",{className:"sr"},bi),row("إضافة خادم وسائط","+",()=>{const v=bi.value.trim().replace(/\/+$/,"");if(/^https:\/\/[^\s/?#]+$/.test(v)&&!BLOSSOMS.includes(v)){BLOSSOMS.push(v);ls("blossoms",JSON.stringify(BLOSSOMS));openSet()}}));
-  page("إعدادات kalimat",[grp("الحساب",...acc),grp("التفضيلات",snd),grp("إشعارات الجهاز",devRow),...(secRow?[grp("أمان الحساب",secRow)]:[]),...(window.kxIsAdmin&&window.kxIsAdmin()?[grp("الإشراف",row("لوحة الإشراف","فتح",()=>window.kxAdminEntry()))]:[]),grp("المحظورون",...(blk.length?blk:[row("لا يوجد محظورون","",()=>{})])),grp("شبكة الترحيل (تُطبَّق بعد إعادة فتح الصفحة)",...net),grp("خوادم الوسائط (Blossom) — الأول أساسي والبقية نسخ احتياطية",...bl),grp("حول",row("kalimat — كلمات","YASSER-ALHUSSEN",()=>{}))]);
+  page("إعدادات kalimat",[grp("الحساب",...acc),grp("التفضيلات",snd),grp("إشعارات الجهاز",devRow,...(pushRow?[pushRow]:[])),...(secRow?[grp("أمان الحساب",secRow)]:[]),...(window.kxIsAdmin&&window.kxIsAdmin()?[grp("الإشراف",row("لوحة الإشراف","فتح",()=>window.kxAdminEntry()))]:[]),grp("المحظورون",...(blk.length?blk:[row("لا يوجد محظورون","",()=>{})])),grp("شبكة الترحيل (تُطبَّق بعد إعادة فتح الصفحة)",...net),grp("خوادم الوسائط (Blossom) — الأول أساسي والبقية نسخ احتياطية",...bl),grp("حول",row("kalimat — كلمات","YASSER-ALHUSSEN",()=>{}))]);
 }
 /* ---------- delete / edit / threaded comments ---------- */
 const dels=new Map();
