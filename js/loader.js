@@ -6,7 +6,7 @@
     { local: "vendor/nostr.bundle.js", cdn: "https://cdn.jsdelivr.net/npm/nostr-tools@2.10.4/lib/nostr.bundle.js", ok: function () { return !!window.NostrTools; }, required: true },
     { local: "vendor/hls.min.js", cdn: "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js", ok: function () { return !!window.Hls; }, required: false }
   ];
-  var APP = ["js/config.js", "js/offline.js", "js/vault.js", "js/main.js", "js/chat.js", "js/extras.js", "js/back.js"];
+  var APP = ["js/config.js", "js/offline.js", "js/links.js", "js/vault.js", "js/main.js", "js/chat.js", "js/extras.js", "js/back.js"];
 
   function load(src) {
     return new Promise(function (res, rej) {

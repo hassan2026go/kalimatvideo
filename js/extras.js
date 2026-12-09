@@ -474,12 +474,13 @@
     ICE = ice.length ? ice : [{ urls: ["stun:stun.l.google.com:19302"] }];
     try { localStorage.setItem("kx-ice", JSON.stringify(ice)); } catch (e) {}
     showAnnouncement(c.announcement || "");
+    if (window.kxLinks) window.kxLinks.setBlocked(c.blockedDomains || []);
   }
 
   async function publishCfg(patch) {
     if (!sk) return toast("ادخل بمفتاحك الخاص لتنشر");
     const next = Object.assign({}, cfg, patch);
-    const data = { relays: next.relays || [], stun: next.stun || [], turn: next.turn || [], announcement: next.announcement || "" };
+    const data = { relays: next.relays || [], stun: next.stun || [], turn: next.turn || [], announcement: next.announcement || "", blockedDomains: next.blockedDomains || [] };
     try {
       const ev = await sign({ kind: 30078, created_at: now(), content: JSON.stringify(data), tags: [["d", CFG_D], ["t", TAG]] });
       window.publish(ev);
@@ -574,6 +575,7 @@
     const relaysTa = area((cfg.relays || []).join("\n"), 5, "wss://relay.example.com");
     const iceLines = [].concat(cfg.stun || [], (cfg.turn || []).map((t) => [].concat(t.urls).join(",") + "|" + t.username + "|" + t.credential));
     const iceTa = area(iceLines.join("\n"), 4, "stun:host:3478\nturn:host:3478|user|pass");
+    const domTa = area((cfg.blockedDomains || []).join("\n"), 4, "example-bad.com\nphishing-site.net");
     const annTa = area(cfg.announcement || "", 3, "اكتب إعلاناً يظهر للجميع، واتركه فارغاً لإخفائه");
     const repBox = document.createElement("div");
     const testOut = document.createElement("p"); testOut.style.cssText = "white-space:pre-wrap;direction:rtl;font-size:13px";
@@ -597,6 +599,10 @@
       }, "b g"),
       testOut,
       btn("نشر خوادم الاتصال للجميع", () => { const p = parseTurn(lines(iceTa.value)); publishCfg({ stun: p.stun, turn: p.turn }); }),
+      h("نطاقات روابط محظورة"),
+      Object.assign(document.createElement("p"), { className: "w", textContent: "سطر لكل نطاق. تُحجب روابطه ونطاقاته الفرعية عند النشر والعرض لدى الجميع. المحجوب مسبقاً: مختصِرات الروابط ومتتبّعات IP والملفات التنفيذية وروابط IP." }),
+      domTa,
+      btn("نشر قائمة الحظر للجميع", () => publishCfg({ blockedDomains: lines(domTa.value).slice(0, 500) })),
       h("الإعلان العام"), annTa,
       btn("نشر الإعلان للجميع", () => publishCfg({ announcement: annTa.value.trim() })),
       h("البلاغات"), repBox,

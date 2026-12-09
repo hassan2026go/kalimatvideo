@@ -192,6 +192,7 @@ function addCard(ev,rp){
   if(Number.isFinite(ev.created_at)&&ev.created_at>0){if(!oldestFeedTime||ev.created_at<oldestFeedTime)oldestFeedTime=ev.created_at;}
   const [u,ty,mfb]=media(ev);
   if(u&&!/^https:/.test(u))return;
+  if(u&&window.kxLinks&&!kxLinks.check(u).ok)return;
   const T=u?ty:"t";
   seen.add(ev.id);
   if(window.kxCache&&!rp)window.kxCache.put(ev);
@@ -201,7 +202,12 @@ function addCard(ev,rp){
     m=el("video",{loop:true,playsInline:true,muted:true,preload:"metadata"});m.dataset.src=u;const vfb=(mfb||[]).slice();
     m.addEventListener("error",()=>{const n=vfb.shift();if(n){m.src=n;m.load();return}if(!m.dataset.mediaError){m.dataset.mediaError="1";toast("تعذّر تشغيل الفيديو. قد يكون الرابط غير مباشر أو الصيغة غير مدعومة.")}});
   }else if(T=="i"){const ifb=(mfb||[]).slice();m=el("img",{src:u,loading:"lazy",alt:"",className:"mi"});m.addEventListener("error",()=>{const n=ifb.shift();if(n){m.src=n;return}m.alt="تعذّر تحميل الصورة؛ تحقق من رابط الملف";m.style.objectFit="contain";m.style.background="#071b2c";});}
-  else m=el("div",{className:"tx",textContent:cap});
+  else{
+    m=el("div",{className:"tx"});
+    const box=el("div",{className:"txb"},el("span",{textContent:cap}));
+    if(window.kxLinks){const L=[...new Set(kxLinks.urls(ev.content))].slice(0,4);if(L.length){const w=el("div",{className:"lks"});L.forEach(x=>w.append(kxLinks.chip(x)));box.append(w)}}
+    m.append(box);
+  }
   const like=el("button",{className:"ib lk",ariaLabel:"إعجاب بالمنشور"},el("span",{className:"ic",textContent:"♡"}),el("small",{className:"lc",textContent:"0"}));
   let lp=0,lt;
   like.onpointerdown=()=>{lp=0;lt=setTimeout(()=>{lp=1;openRx(ev)},480)};
@@ -548,13 +554,23 @@ $("#go").onclick=async()=>{
     let u=$("#u").value.trim();const f=$("#f").files&&$("#f").files[0],c=$("#c").value.trim();
     if(f){st.textContent="جارٍ تجهيز الملف…";onUploadProgress=p=>{st.textContent="جارٍ رفع الملف… "+p+"%"};try{u=await upload(f)}finally{onUploadProgress=null}}
     if(!u&&!c){st.textContent="اكتب نصاً أو أرفق صورة أو فيديو";return}
-    if(u&&!/^https:\/\//i.test(u)){st.textContent="الرابط يجب أن يبدأ بـ https";return}
-    if(u&&!f&&!/\.(jpe?g|png|gif|webp|avif|bmp|mp4|m4v|mov|webm|ogv|m3u8)(?:[?#]|$)/i.test(u)){
-      st.textContent="هذا لا يبدو رابط ملف صورة أو فيديو مباشر. انسخ رابط الملف نفسه (مثل .mp4 أو .jpg)، وليس رابط صفحة مشاهدة مثل YouTube أو TikTok.";return;
+    let linkOnly=false;
+    if(u){
+      if(!/^https:\/\//i.test(u)){st.textContent="الرابط يجب أن يبدأ بـ https";return}
+      const ck=window.kxLinks?kxLinks.check(u):{ok:true};
+      if(!ck.ok){st.textContent="تعذّر قبول الرابط: "+ck.reason;return}
+      if(!f&&!/\.(jpe?g|png|gif|webp|avif|bmp|mp4|m4v|mov|webm|ogv|m3u8)(?:[?#]|$)/i.test(u)){
+        st.textContent="جارٍ فحص الرابط…";
+        const kind=window.kxLinks?await kxLinks.probe(u):"link";
+        if(kind==="link")linkOnly=true;else window.__probeMime=kind==="image"?"image/jpeg":"video/mp4";
+      }
     }
+    let c2=c;
+    if(linkOnly){c2=(c?c+"\n":"")+u;u=""}
+    if(window.kxLinks){const bad=kxLinks.urls(c2).map(x=>({x,r:kxLinks.check(x)})).find(o=>!o.r.ok);if(bad){st.textContent="يحوي نصك رابطاً مرفوضاً: "+bad.r.reason;return}}
     const tags=[["t",TAG],["client","kalimat"],...tagsForMentions(c),...(c.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>["t",x.slice(1).toLowerCase()])];
-    let t={kind:1,created_at:now(),content:c,tags};
-    if(u){const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):mime(u);t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...tags]}}
+    let t={kind:1,created_at:now(),content:c2,tags};
+    if(u){const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):(window.__probeMime||mime(u));window.__probeMime=null;t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...tags]}}
     const ev=await sign(t);publish(ev);addCard(ev);
     st.textContent="تم إرسال المنشور إلى المرحّلات؛ قد يستغرق ظهوره لحظات";$("#dPost").close();$("#f").value="";selectedMediaBytes=null;selectedMediaFile=null;selectedMediaError="";$("#u").value="";$("#c").value="";$("#postPreview").replaceChildren();$("#postPreview").hidden=true;
   }catch(e){st.textContent="تعذّر النشر: "+(e&&e.message||e)}
