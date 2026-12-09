@@ -402,3 +402,15 @@ html,body,#feed,.pg,dialog{touch-action:pan-x pan-y;-webkit-text-size-adjust:100
 #netbar{position:fixed;top:0;left:0;right:0;z-index:60;padding:calc(env(safe-area-inset-top,0px) + 4px) 12px 5px;text-align:center;font-size:12.5px;line-height:1.5;background:#3a2a05;color:#ffd98a;border-bottom:1px solid #8a6a1a;pointer-events:none}
 #netbar[hidden]{display:none}
 body.kx-off #top{margin-top:26px}
+
+/* روابط داخل المنشورات */
+.txb{display:flex;flex-direction:column;align-items:center;gap:16px;max-width:100%}
+.lks{display:flex;flex-direction:column;gap:8px;align-items:center;max-width:100%}
+.lk-chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;padding:9px 16px;border-radius:999px;background:#0d2f44;border:1px solid #19bfff88;color:#8fe4ff;font-size:15px;text-decoration:none}
+.lk-chip.bad{background:#3a1010;border-color:#a33;color:#ffb4b4;direction:rtl;white-space:normal;font-size:13px}
+
+/* روابط داخل المنشورات */
+.txb{display:flex;flex-direction:column;align-items:center;gap:16px;max-width:100%}
+.lks{display:flex;flex-direction:column;gap:8px;align-items:center;max-width:100%}
+.lk-chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;padding:9px 16px;border-radius:999px;background:#0d2f44;border:1px solid #19bfff88;color:#8fe4ff;font-size:15px;text-decoration:none}
+.lk-chip.bad{background:#3a1010;border-color:#a33;color:#ffb4b4;direction:rtl;white-space:normal;font-size:13px}
