@@ -182,7 +182,7 @@ function media(ev){
   return [null,"t"];
 }
 function addCard(ev,rp){
-  if(ev.kind==6||ev.kind==16){try{const o=JSON.parse(ev.content);if(o&&o.id&&NT.verifyEvent(o)&&!blocked.has(ev.pubkey))addCard(o,ev)}catch{}return}
+  if(ev.kind==6||ev.kind==16){try{const o=JSON.parse(ev.content);if(o&&o.id&&NT.verifyEvent(o)&&!blocked.has(ev.pubkey)){addCard(o,ev);if(window.kxCache&&!ev.__cached)window.kxCache.put(ev)}}catch{}return}
   if(blocked.has(ev.pubkey))return;
   if(seen.has(ev.id))return;
   if(!ev.tags.some(t=>t[0]=="t"&&t[1]==TAG))return;
@@ -194,6 +194,7 @@ function addCard(ev,rp){
   if(u&&!/^https:/.test(u))return;
   const T=u?ty:"t";
   seen.add(ev.id);
+  if(window.kxCache&&!rp)window.kxCache.put(ev);
   const cap=ev.content.replace(/https?:\/\/\S+/g,"").trim();
   let m;
   if(T=="v"){
@@ -433,7 +434,7 @@ function wantProfile(p){
   pt=setTimeout(()=>{
     sub("p"+Date.now(),[{kinds:[0],authors:[...need]}],e=>{
       try{
-        const d=JSON.parse(e.content);profiles[e.pubkey]=d;document.querySelectorAll(`[data-rp="${e.pubkey}"]`).forEach(x=>x.textContent="↻ أعاد نشره "+nmOf(e.pubkey));
+        const d=JSON.parse(e.content);profiles[e.pubkey]=d;if(window.kxCache)window.kxCache.putProfile(e);document.querySelectorAll(`[data-rp="${e.pubkey}"]`).forEach(x=>x.textContent="↻ أعاد نشره "+nmOf(e.pubkey));
         document.querySelectorAll(`[data-pk="${e.pubkey}"]`).forEach(c=>{
           const n=d.display_name||d.name;if(n)c.querySelector(".nm").textContent="@"+n;
           if(d.picture&&/^(https:|data:image\/)/.test(d.picture))c.querySelector(".av").src=d.picture;
