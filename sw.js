@@ -2,14 +2,15 @@
    - تخزين مؤقت للقشرة (يعمل دون اتصال)
    - تنقّل: الشبكة أولاً ثم النسخة المخزنة | ملفات التطبيق: تحديث أثناء العرض (stale-while-revalidate)
    - إشعارات خلفية دورية (Periodic Background Sync) على أندرويد للتطبيق المثبّت */
-const V = "kalimat-v12";
+const V = "kalimat-v13";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest",
   "./css/app.css", "./img/logo.jpg", "./img/bg.jpg",
-  "./js/loader.js", "./js/config.js", "./js/vault.js", "./js/main.js", "./js/chat.js", "./js/extras.js", "./js/back.js",
+  "./js/loader.js", "./js/config.js", "./js/vault.js", "./js/main.js", "./js/chat.js", "./js/extras.js", "./js/back.js", "./js/offline.js",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
   "./vendor/nostr.bundle.js", "./vendor/hls.min.js"
 ];
+const IMG = "kalimat-img", IMG_MAX = 200;
 const CFG_URL = "./__kx_cfg";
 const TAG = "kalimat-app";
 
@@ -25,16 +26,35 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((k) => Promise.all(k.filter((x) => x !== V).map((x) => caches.delete(x))))
+      .then((k) => Promise.all(k.filter((x) => x !== V && x !== IMG).map((x) => caches.delete(x))))
       .then(() => self.clients.claim())
   );
 });
+
+async function imgFetch(r) {
+  const c = await caches.open(IMG);
+  const hit = await c.match(r.url);
+  if (hit) return hit;
+  try {
+    const res = await fetch(new Request(r.url, { mode: "cors", credentials: "omit" }));   // CORS كي لا تُحسب الاستجابة "معتمة" وتستهلك حصة كبيرة
+    if (res.ok && res.status === 200) {
+      const cp = res.clone();
+      c.put(r.url, cp).then(() => c.keys()).then((k) => { if (k.length > IMG_MAX) return Promise.all(k.slice(0, k.length - IMG_MAX).map((x) => c.delete(x))); }).catch(() => {});
+    }
+    return res;
+  } catch (err) {
+    try { return await fetch(r); } catch (e2) { return Response.error(); }
+  }
+}
 
 self.addEventListener("fetch", (e) => {
   const r = e.request;
   if (r.method !== "GET") return;
   const u = new URL(r.url);
-  if (u.origin !== location.origin) return;           // الوسائط والمرحّلات والـCDN: خارج نطاقنا
+  if (u.origin !== location.origin) {                 // صور خارجية (Blossom/avatars): نحفظها لتظهر دون اتصال
+    if (r.destination === "image" && u.protocol === "https:") e.respondWith(imgFetch(r));
+    return;
+  }
   if (r.headers.has("range")) return;                 // لا نعترض طلبات الفيديو الجزئية
   if (u.pathname.endsWith("/__kx_cfg")) return;
 
