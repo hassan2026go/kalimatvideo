@@ -210,7 +210,7 @@ function addCard(ev,rp){
   else{
     m=el("div",{className:"tx"});
     const box=el("div",{className:"txb"},el("span",{textContent:cap}));
-    if(window.kxLinks){const L=[...new Set(kxLinks.urls(ev.content))].slice(0,4);if(L.length){const w=el("div",{className:"lks"});L.forEach(x=>w.append(kxLinks.chip(x)));box.append(w)}}
+    if(window.kxLinks){const L=[...new Set(kxLinks.urls(ev.content))].slice(0,4);if(L.length){const w=el("div",{className:"lks"});let ne=0;L.forEach(x=>{const cd=ne<2&&window.kxEmbeds?kxEmbeds.card(x):null;if(cd)ne++;w.append(cd||kxLinks.chip(x))});box.append(w)}}
     m.append(box);
   }
   const like=el("button",{className:"ib lk",ariaLabel:"إعجاب بالمنشور"},el("span",{className:"ic",textContent:"♡"}),el("small",{className:"lc",textContent:"0"}));
@@ -567,8 +567,8 @@ $("#go").onclick=async()=>{
       if(!ck.ok){st.textContent="تعذّر قبول الرابط: "+ck.reason;return}
       if(!f&&!/\.(jpe?g|png|gif|webp|avif|bmp|mp4|m4v|mov|webm|ogv|m3u8)(?:[?#]|$)/i.test(u)){
         st.textContent="جارٍ فحص الرابط…";
-        const kind=window.kxLinks?await kxLinks.probe(u):"link";
-        if(kind==="link")linkOnly=true;else window.__probeMime=kind==="image"?"image/jpeg":"video/mp4";
+        const kind=(window.kxEmbeds&&kxEmbeds.match(u))?"link":window.kxLinks?await kxLinks.probe(u):"link";
+        if(kind==="link"||kind==="audio")linkOnly=true;else window.__probeMime=kind==="image"?"image/jpeg":"video/mp4";
       }
     }
     let c2=c;

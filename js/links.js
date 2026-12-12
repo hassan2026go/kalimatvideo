@@ -51,7 +51,7 @@
       im.onload=function(){fin("image")};
       im.onerror=function(){
         var v=document.createElement("video");v.preload="metadata";v.muted=true;
-        v.onloadedmetadata=function(){fin("video");v.removeAttribute("src");v.load()};
+        v.onloadedmetadata=function(){fin(v.videoWidth?"video":"audio");v.removeAttribute("src");v.load()};
         v.onerror=function(){fin("link")};v.src=u;
       };
       im.src=u;setTimeout(function(){fin("link")},ms);
