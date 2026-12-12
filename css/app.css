@@ -414,3 +414,15 @@ body.kx-off #top{margin-top:26px}
 .lks{display:flex;flex-direction:column;gap:8px;align-items:center;max-width:100%}
 .lk-chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;padding:9px 16px;border-radius:999px;background:#0d2f44;border:1px solid #19bfff88;color:#8fe4ff;font-size:15px;text-decoration:none}
 .lk-chip.bad{background:#3a1010;border-color:#a33;color:#ffb4b4;direction:rtl;white-space:normal;font-size:13px}
+
+/* بطاقات التشغيل (embeds.js) */
+.lks{width:100%}
+.kx-card{width:100%;max-width:440px;background:#0d2f44;border:1px solid #1d5f86;border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:10px;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.kx-hd{display:flex;align-items:center;gap:8px;font-size:14px;color:#9fd8ff;direction:ltr;justify-content:flex-start}
+.kx-bd audio{width:100%;height:44px}
+.kx-vid,.kx-fr{width:100%;border:0;border-radius:12px;background:#000;display:block}
+.kx-face{position:relative;width:100%;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,#0b4a6e,#04131c);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.kx-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75}
+.kx-play{position:relative;z-index:1;border:0;border-radius:999px;padding:12px 26px;font:700 16px inherit;font-family:inherit;color:#fff;background:linear-gradient(180deg,#2ab3ff,#0a78c8);cursor:pointer}
+.kx-er{font-size:13px;color:#ffb4b4;margin:0;line-height:1.6}
+.kx-ft{display:flex;justify-content:center}.kx-ft .lk-chip{padding:6px 12px;font-size:12px}
