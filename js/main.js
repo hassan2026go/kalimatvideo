@@ -16,6 +16,11 @@ let sk=null,pk=null,muted=!(()=>{try{return localStorage.getItem("snd")=="1"}cat
 const seen=new Set(),subs={},handlers={},socks=[],profiles={},cnt={};
 let oldestFeedTime=0,olderFeedCursor=0,olderFeedBusy=false;
 
+/* تفاعلات المتابعين من تطبيقات نوستر الأخرى: تعليقات وردود وإعجابات فقط، وممّن تتابعهم حصراً (بلا وسم kalimat-app).
+   لا تظهر منشورات مستقلة من نوستر، ولا أي تفاعل من غير المتابَعين. */
+const fAuth=()=>[...follows].filter(x=>/^[0-9a-f]{64}$/.test(x)).slice(0,300);
+const fx=f=>{const a=fAuth();return a.length?[{...f,authors:a}]:[]};
+const okA=e=>e.pubkey===pk||follows.has(e.pubkey)||e.tags.some(t=>t[0]==="t"&&t[1]===TAG);
 /* ---------- relays ---------- */
 const retry={},vok=new Map();
 /* التحقق من التوقيع مكلف؛ نخزّن (id→sig) للأحداث التي تحققنا منها، ونكتفي عند التكرار بالتأكد أن المحتوى يطابق id وأن sig هو نفسه */
@@ -31,15 +36,15 @@ function open1(u){
   let w;try{w=new WebSocket(u)}catch{return}
   w.onopen=()=>{retry[u]=0;Object.values(subs).forEach(s=>w.send(s))};
   /* لا يُقبل أي حدث من مرحّل قبل التحقق من توقيعه وهويته (يمنع انتحال الكتّاب من مرحّل خبيث) */
-  w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m[0]=="EVENT"&&handlers[m[1]]&&m[2]&&goodEvent(m[2]))handlers[m[1]](m[2])}catch{}};
-  w.onclose=()=>{const i=socks.indexOf(w);if(i>-1)socks.splice(i,1);if(!RELAYS.includes(u))return;const n=retry[u]=(retry[u]||0)+1;setTimeout(()=>open1(u),Math.min(60000,3000*2**Math.min(n,5)))};
+  w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m[0]=="AUTH"&&window.kxInterop){kxInterop.auth(w,m[1]);return}if(m[0]=="EVENT"&&handlers[m[1]]&&m[2]&&goodEvent(m[2]))handlers[m[1]](m[2])}catch{}};
+  w.onclose=()=>{const i=socks.indexOf(w);if(i>-1)socks.splice(i,1);if(!RELAYS.includes(u)&&!(window.kxInterop&&kxInterop.extra.has(u)))return;const n=retry[u]=(retry[u]||0)+1;setTimeout(()=>open1(u),Math.min(60000,3000*2**Math.min(n,5)))};
   socks.push(w);
 }
 function sub(id,filters,cb){
   subs[id]=JSON.stringify(["REQ",id,...filters]);handlers[id]=cb;
   socks.forEach(w=>w.readyState==1&&w.send(subs[id]));
 }
-function publish(ev){const m=JSON.stringify(["EVENT",ev]);socks.forEach(w=>w.readyState==1&&w.send(m))}
+function publish(ev){const m=JSON.stringify(["EVENT",ev]);socks.forEach(w=>w.readyState==1&&w.send(m));if(window.kxInterop)kxInterop.onPublish(ev)}
 
 /* ---------- identity ---------- */
 async function sign(t){
@@ -106,7 +111,7 @@ function askUnlock(){
 function ui(){if(pk){loadContacts();wantProfile(pk);startDM();startNotes()}else{follows=new Set()}applyTab();syncSw()}
 function loadContacts(){
   cLoaded=false;
-  sub("c3",[{kinds:[3],authors:[pk],limit:1}],e=>{if(e.created_at<c3t)return;c3t=e.created_at;c3=e.content;follows=new Set(e.tags.filter(t=>t[0]=="p").map(t=>t[1]));cLoaded=true;applyTab()});
+  sub("c3",[{kinds:[3],authors:[pk],limit:1}],e=>{if(e.created_at<c3t)return;c3t=e.created_at;c3=e.content;follows=new Set(e.tags.filter(t=>t[0]=="p").map(t=>t[1]));cLoaded=true;applyTab();try{wantCounts()}catch{}});
   setTimeout(()=>{cLoaded=true},5000);
 }
 function ok(){if(pk)return true;renderLogin();$("#dLogin").showModal();return false}
@@ -317,8 +322,9 @@ function wantCounts(){
   clearTimeout(ct);
   ct=setTimeout(()=>{
     const ids=[...document.querySelectorAll(".card")].map(c=>c.dataset.id).slice(0,150);
-    sub("cnt",[{kinds:[7,1],"#e":ids,"#t":[TAG],limit:500}],e=>{
-      const t=e.tags.find(x=>x[0]=="e");if(!t)return;
+    sub("cnt",[{kinds:[7,1],"#e":ids,"#t":[TAG],limit:500},{kinds:[1111],"#E":ids,"#t":[TAG],limit:500},...fx({kinds:[7,1],"#e":ids,limit:500}),...fx({kinds:[1111],"#E":ids,limit:500})],e=>{
+      if(!okA(e))return;
+      const t=e.tags.find(x=>x[0]==(e.kind==1111?"E":"e"));if(!t)return;
       if(e.kind==7){if(e.content!="-")react(t[1],e.content||"+",e.pubkey)}else bump(t[1],"c",e.id);
     });
   },700);
@@ -709,10 +715,12 @@ function startNotes(){
   if(!pk)return;
   sub("mr",[{kinds:[6,16],authors:[pk],"#t":[TAG],limit:200}],e=>{const t=e.tags.find(x=>x[0]=="e");if(t)myRep.add(t[1])});
   sub("nt",[
-    {kinds:[7,1,6,16],"#p":[pk],"#t":[TAG],since:now()-14*86400,limit:300},
+    {kinds:[7,1,1111,6,16],"#p":[pk],"#t":[TAG],since:now()-14*86400,limit:300},
+    ...fx({kinds:[7,1,1111],"#p":[pk],since:now()-14*86400,limit:300}),
     {kinds:[3],"#p":[pk],since:now()-14*86400,limit:100}
   ],e=>{
     if(e.pubkey==pk||blocked.has(e.pubkey)||notes.some(n=>n.id==e.id))return;
+    if(e.kind!=3&&!okA(e))return;
     if(e.kind==1&&!e.tags.some(t=>t[0]==="e"))return;
     notes.push(e);wantProfile(e.pubkey);updateNoteDot();devNotify(e);
     if($(".nl"))renderNotes();
@@ -903,7 +911,7 @@ function openCom(ev){
   let rt=null,tm,sortMode="new",likesTimer;
   const SORTS={new:"الأحدث",top:"الأكثر إعجاباً",old:"الأقدم"};
   const av=q=>{const d=profiles[q]||{};return okp(d.picture)?d.picture:LOGO};
-  const parent=c=>{const t=c.tags.find(x=>x[0]=="e"&&x[3]=="reply");return t&&t[1]};
+  const parent=c=>{if(c.kind===1111){const t=c.tags.find(x=>x[0]=="e"&&x[1]!==ev.id);return t&&t[1]}const t=c.tags.find(x=>x[0]=="e"&&x[3]=="reply");return t&&t[1]};
   const rootOf=c=>{let x=c;while(parent(x)&&cms.has(parent(x)))x=cms.get(parent(x));return x};
   $("#fbav").src=pk?av(pk):LOGO;fillMentionList();inp.value="";send.disabled=true;
   const setRt=c=>{
@@ -925,7 +933,7 @@ function openCom(ev){
   };
   const delC=async c=>{
     if(!confirm("هل تريد حذف هذا التعليق؟"))return;
-    try{const d=await sign({kind:5,created_at:now(),content:"",tags:[["e",c.id],["k","1"],["t",TAG]]});publish(d);markDel(c.id,pk);render()}
+    try{const d=await sign({kind:5,created_at:now(),content:"",tags:[["e",c.id],["k",String(c.kind||1)],["t",TAG]]});publish(d);markDel(c.id,pk);render()}
     catch{toast("تعذّر حذف التعليق")}
   };
   const live=r=>!isDel(r.id,r.pubkey)&&!blocked.has(r.pubkey);
@@ -970,7 +978,8 @@ function openCom(ev){
     clearTimeout(likesTimer);
     likesTimer=setTimeout(()=>{
       const ids=[ev.id,...cms.keys()];
-      sub("cmLikes",[{kinds:[7],"#e":ids,"#t":[TAG],limit:1000}],e=>{
+      sub("cmLikes",[{kinds:[7],"#e":ids,"#t":[TAG],limit:1000},...fx({kinds:[7],"#e":ids,limit:1000})],e=>{
+        if(!okA(e))return;
         if(e.content!=="+"&&e.content!=="")return;
         const refs=e.tags.filter(t=>t[0]==="e").map(t=>t[1]);
         const target=refs.find(id=>id!==ev.id&&cms.has(id));
@@ -981,8 +990,8 @@ function openCom(ev){
     },250);
   }
   render();D.showModal();
-  sub("cm",[{kinds:[1],"#e":[ev.id],"#t":[TAG],limit:200}],e=>{
-    if(e.kind===1&&e.tags.some(t=>t[0]==="e"&&t[1]===ev.id)){
+  sub("cm",[{kinds:[1],"#e":[ev.id],"#t":[TAG],limit:200},{kinds:[1111],"#E":[ev.id],"#t":[TAG],limit:200},...fx({kinds:[1],"#e":[ev.id],limit:200}),...fx({kinds:[1111],"#E":[ev.id],limit:200})],e=>{
+    if(okA(e)&&((e.kind===1&&e.tags.some(t=>t[0]==="e"&&t[1]===ev.id))||(e.kind===1111&&e.tags.some(t=>t[0]==="E"&&t[1]===ev.id)))){
       const isNew=!cms.has(e.id);cms.set(e.id,e);wantProfile(e.pubkey);
       if(isNew)refreshCommentLikes();
       clearTimeout(tm);tm=setTimeout(render,180);
@@ -992,11 +1001,20 @@ function openCom(ev){
   const submit=async()=>{
     if(!ok())return;const c=inp.value.trim();if(!c)return;
     const wasReply=!!rt;
-    const tags=[["e",ev.id,"","root"]];
-    if(rt)tags.push(["e",rt.id,"","reply"],["p",rt.pubkey]);
-    tags.push(["p",ev.pubkey],...tagsForMentions(c,[ev.pubkey,rt&&rt.pubkey].filter(Boolean)),["t",TAG]);
+    const nip22=ev.kind!==1;   /* الصور والفيديو: تعليق NIP-22 (kind 1111) كما يفعل Amethyst */
+    let tags;
+    if(nip22){
+      tags=[["E",ev.id,"",ev.pubkey],["K",String(ev.kind)],["P",ev.pubkey]];
+      if(rt)tags.push(["e",rt.id,"",rt.pubkey],["k","1111"],["p",rt.pubkey]);
+      else tags.push(["e",ev.id,"",ev.pubkey],["k",String(ev.kind)],["p",ev.pubkey]);
+      tags.push(...tagsForMentions(c,[ev.pubkey,rt&&rt.pubkey].filter(Boolean)),["t",TAG]);
+    }else{
+      tags=[["e",ev.id,"","root"]];
+      if(rt)tags.push(["e",rt.id,"","reply"],["p",rt.pubkey]);
+      tags.push(["p",ev.pubkey],...tagsForMentions(c,[ev.pubkey,rt&&rt.pubkey].filter(Boolean)),["t",TAG]);
+    }
     try{
-      const r=await sign({kind:1,created_at:now(),content:c,tags});
+      const r=await sign({kind:nip22?1111:1,created_at:now(),content:c,tags});
       publish(r);cms.set(r.id,r);bump(ev.id,"c",r.id);inp.value="";send.disabled=true;
       if(rt)open.add(rootOf(rt).id);setRt(null);render();
       toast(wasReply?"تم إرسال الرد":"تم نشر التعليق");

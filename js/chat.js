@@ -170,7 +170,7 @@
     if (!others.length) return;
     var recips = others.concat([pk]).map(function (p) { return { publicKey: p }; });
     var wraps = NT.nip17.wrapManyEvents(sk, recips, text, ro.title || undefined);
-    wraps.forEach(publish);
+    if (window.kxInterop) kxInterop.sendWraps(wraps); else wraps.forEach(publish);
     var key = ro.members.slice().sort().join(",");
     var real = getRoom(key, ro.members.slice().sort());
     if (ro.title && !real.title) real.title = ro.title;
