@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src https: data:; connect-src wss:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>هوية كلمات على نوستر</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#04131c;color:#e6f4ff;margin:0;padding:18px;line-height:1.7}
+main{max-width:560px;margin:auto}h1{font-size:22px}label{display:block;margin-top:12px;font-size:14px;color:#9fd8ff}
+input,textarea{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #1d5f86;background:#0d2f44;color:#fff;font:inherit}
+button{margin-top:16px;padding:12px 22px;border:0;border-radius:999px;background:#0a78c8;color:#fff;font:700 16px inherit;cursor:pointer}
+pre{background:#0d2f44;border:1px solid #1d5f86;border-radius:10px;padding:10px;overflow:auto;direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all}
+.w{background:#3a2a0a;border:1px solid #a87a1a;border-radius:10px;padding:10px;font-size:14px}.ok{color:#7fe3a0}.er{color:#ff9d9d}
+</style>
+</head>
+<body><main>
+<h1>هوية «كلمات» على نوستر</h1>
+<p class="w">استخدم مفتاحاً مخصصاً للتطبيق لا مفتاحك الشخصي. المفتاح الخاص لا يغادر هذه الصفحة؛ يُستعمل للتوقيع داخل المتصفح فقط ثم تُفرَّغ الخانة.</p>
+<label>المفتاح الخاص (nsec)</label><input id="nsec" type="password" autocomplete="off" placeholder="nsec1...">
+<label>الاسم</label><input id="name" value="كلمات">
+<label>النبذة</label><textarea id="about" rows="3">كلمات: منصة عربية لامركزية للصوت والصورة والفيديو القصير على نوستر.</textarea>
+<label>رابط الصورة (https)</label><input id="pic" value="https://hassan2026go.github.io/kalimatvideo/icon-512.png">
+<label>الموقع</label><input id="site" value="https://hassan2026go.github.io/kalimatvideo/">
+<label>اسم NIP-05 (قبل @)</label><input id="n5" value="kalimat">
+<label>نطاق NIP-05</label><input id="dom" value="hassan2026go.github.io">
+<label>المرحّلات (سطر لكل مرحّل)</label>
+<textarea id="rl" rows="5" style="direction:ltr">wss://relay.damus.io
+wss://nos.lol
+wss://relay.primal.net
+wss://purplepag.es</textarea>
+<button id="go" type="button">نشر الملف الشخصي وهوية التطبيق</button>
+<div id="out"></div>
+</main>
+<script src="identity.js"></script>
+</body></html>
