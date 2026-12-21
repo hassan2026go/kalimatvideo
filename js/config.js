@@ -8,5 +8,5 @@ window.KALIMAT_CONFIG = {
   PUSH_URL: "",
   /* عنوان هوية التطبيق على نوستر (NIP-89)، يظهر بعد تشغيل tools/identity.html:
      مثل "31990:<مفتاح-الحساب-الرسمي-hex>:kalimat". اتركه فارغاً قبل ذلك. */
-  HANDLER_ADDR: ""
+  HANDLER_ADDR: "31990:261da268aca26a25a34d4c7acf3fdeeaa8507bfb1243dc11f737f20b343b2d3f:kalimat"
 };
