@@ -574,7 +574,9 @@ $("#go").onclick=async()=>{
     let c2=c;
     if(linkOnly){c2=(c?c+"\n":"")+u;u=""}
     if(window.kxLinks){const bad=kxLinks.urls(c2).map(x=>({x,r:kxLinks.check(x)})).find(o=>!o.r.ok);if(bad){st.textContent="يحوي نصك رابطاً مرفوضاً: "+bad.r.reason;return}}
-    const tags=[["t",TAG],["client","kalimat"],...tagsForMentions(c),...(c.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>["t",x.slice(1).toLowerCase()])];
+    const hs=[...new Set(["kalimat",...(c.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>x.slice(1).toLowerCase())])].filter(h=>h!==TAG);
+    const HA=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
+    const tags=[["t",TAG],["client","kalimat",...(HA?[HA,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],...tagsForMentions(c),...hs.map(h=>["t",h])];
     let t={kind:1,created_at:now(),content:c2,tags};
     if(u){const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):(window.__probeMime||mime(u));window.__probeMime=null;t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...tags]}}
     const ev=await sign(t);publish(ev);addCard(ev);
@@ -1103,8 +1105,9 @@ function postMenu(ev){
   $("#dAct").showModal();
 }
 $("#xRx").onclick=()=>$("#dRx").close();$("#xSh").onclick=()=>$("#dSh").close();
-{const m=location.hash.match(/^#post=([0-9a-f]{64})/);if(m)sub("dl",[{ids:[m[1]]}],e=>{addCard(e);setTimeout(()=>{const c=document.querySelector(`.card[data-id="${e.id}"]`);c&&c.scrollIntoView()},700)})}
-{const m=location.hash.match(/^#u=(npub1\w+)/);if(m)try{openProf(NT.nip19.decode(m[1]).data)}catch{}}
+{const m=location.hash.match(/^#post=([0-9a-f]{64}|(?:note|nevent)1[a-z0-9]+)/);let id=m&&m[1];if(id&&!/^[0-9a-f]{64}$/.test(id))try{const d=NT.nip19.decode(id);id=d.type=="note"?d.data:d.data.id}catch{id=null}
+  if(id)sub("dl",[{ids:[id]}],e=>{addCard(e);setTimeout(()=>{const c=document.querySelector(`.card[data-id="${e.id}"]`);c&&c.scrollIntoView()},700)})}
+{const m=location.hash.match(/^#u=((?:npub|nprofile)1\w+)/);if(m)try{const d=NT.nip19.decode(m[1]);openProf(d.type=="npub"?d.data:d.data.pubkey)}catch{}}
 $("#nExplore").onclick=openExplore;$("#tS").onclick=openExplore;$("#nNotif").onclick=openNotif;
 document.head.append(el("link",{rel:"icon",href:LOGO}));
 $("#xD").onclick=()=>$("#dD").close();$("#xD").onclick=()=>$("#dD").close();

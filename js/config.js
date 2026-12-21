@@ -5,5 +5,8 @@ window.KALIMAT_CONFIG = {
   ADMIN_NPUB: "npub1rvrsxzqxca27x60qqlrryhjpqrdn3ztws6kn2myr4jctsnc8refswagqy4",
   /* عنوان بوابة الإشعارات (Cloudflare Worker)، مثل: "https://kalimat-push.NAME.workers.dev"
      اتركه فارغاً لتعطيل الإشعارات الفورية. الشرح في worker/README.md */
-  PUSH_URL: ""
+  PUSH_URL: "",
+  /* عنوان هوية التطبيق على نوستر (NIP-89)، يظهر بعد تشغيل tools/identity.html:
+     مثل "31990:<مفتاح-الحساب-الرسمي-hex>:kalimat". اتركه فارغاً قبل ذلك. */
+  HANDLER_ADDR: ""
 };
