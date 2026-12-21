@@ -98,3 +98,9 @@
 - روابط صوت/فيديو مباشرة (mp3 وm4a وogg وwav وmp4 وwebm...) وVocaroo (voca.ro): مشغّل أصلي داخل المنشور.
 - YouTube وSpotify وSoundCloud وVimeo وDailymotion وApple Music وMixcloud وDeezer: بطاقة تُحمَّل بعد الضغط على «تشغيل» فقط، داخل iframe معزول (sandbox). نطاقاتها مسموحة في frame-src بملف index.html.
 - أي رابط آخر يبقى شريحة رابط عادية. لإضافة موقع جديد: أضف حالة في parse() ونطاق الـ iframe في CSP.
+
+## ظهور كلمات على نوستر (الهوية الرسمية)
+- كل منشور يحمل وسمي `kalimat-app` و`kalimat` ووسم `client`. ومع ضبط `HANDLER_ADDR` في js/config.js يشير وسم client إلى هوية التطبيق NIP-89.
+- tools/identity.html: ينشر الملف الشخصي وهوية التطبيق (kind 31990) من الحساب الرسمي، ويولّد محتوى nostr.json وسطر HANDLER_ADDR.
+- nip05-site/: ملفات النطاق الجذري لـ NIP-05 (الشرح في README داخله).
+- الروابط العميقة المدعومة: `#post=<hex|note1|nevent1>` و`#u=<npub|nprofile>`.
