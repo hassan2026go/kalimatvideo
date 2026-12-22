@@ -129,10 +129,38 @@
   }
 
   /* يُستدعى من publish() في main.js */
+  /* منشور عام جذري (لا رد ولا تعليق): نص kind 1 بلا وسم e، أو صورة 20، أو فيديو 21/22 */
+  function isPublicPost(ev) {
+    if (ev.kind === 20 || ev.kind === 21 || ev.kind === 22) return true;
+    return ev.kind === 1 && !ev.tags.some(function (t) { return t[0] === "e"; });
+  }
+  function broadcastList() {
+    var c = (window.KALIMAT_CONFIG || {}).BROADCAST_RELAYS;
+    return Array.isArray(c) ? c : [];
+  }
+
+  function bridgeUrl() {
+    var u = (window.KALIMAT_CONFIG || {}).BRIDGE_URL;
+    return /^https:\/\/[^\s]+$/.test(u || "") ? u.replace(/\/+$/, "") : "";
+  }
+  /* يرسل المنشور العام إلى الجسر؛ عند تعذّر الاتصال (شبكة/5xx) نعود للبثّ من التطبيق */
+  function toBridge(ev) {
+    var b = bridgeUrl();
+    if (!b || !ev.tags.some(function (t) { return t[0] === "t" && t[1] === TAG; })) return false;
+    fetch(b + "/publish", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ event: ev }), keepalive: true })
+      .then(function (r) { if (r.status >= 500) throw 0; })
+      .catch(function () { publishTo(ev, broadcastList()); });
+    return true;
+  }
+
   function onPublish(ev) {
     if (!ev || ev.kind === 1059) return;
     if (META.includes(ev.kind)) publishTo(ev, INDEXERS);
     if (ev.pubkey === pk && outbox.length) publishTo(ev, outbox);
+    /* بثّ المنشورات العامة والملف الشخصي إلى مرحّلات أكثر ليصل لأكبر عدد من التغذيات العامة */
+    if (ev.pubkey === pk && (ev.kind === 0 || isPublicPost(ev))) {
+      if (!(isPublicPost(ev) && toBridge(ev))) publishTo(ev, broadcastList());
+    }
   }
 
   setInterval(function () {

@@ -458,7 +458,22 @@ function wantProfile(p){
 }
 
 /* ---------- publish ---------- */
-let selectedMediaBytes=null, selectedMediaFile=null, selectedMediaError="", lastUploadMime="", onUploadProgress=null;
+let selectedMediaBytes=null, selectedMediaFile=null, selectedMediaError="", lastUploadMime="", onUploadProgress=null, lastMeta={};
+/* بيانات الوسائط التي تحتاجها تطبيقات نوستر لعرض الصور والفيديو بشكل كامل: الأبعاد والمدة */
+async function mediaMeta(blob,type){
+  const url=URL.createObjectURL(blob);
+  try{
+    if(/^image\//.test(type)){const bmp=await createImageBitmap(blob);const m={dim:bmp.width+"x"+bmp.height};if(bmp.close)bmp.close();return m}
+    if(/^video\//.test(type))return await new Promise(res=>{
+      const v=document.createElement("video");v.preload="metadata";v.muted=true;
+      const t=setTimeout(()=>res({}),5000);
+      v.onloadedmetadata=()=>{clearTimeout(t);res({dim:v.videoWidth&&v.videoHeight?v.videoWidth+"x"+v.videoHeight:undefined,duration:isFinite(v.duration)?Math.round(v.duration*10)/10:undefined})};
+      v.onerror=()=>{clearTimeout(t);res({})};
+      v.src=url;
+    });
+  }catch{}finally{URL.revokeObjectURL(url)}
+  return {};
+}
 async function shrinkImage(buf,type){
   const bmp=await createImageBitmap(new Blob([buf],{type}));
   const sc=Math.min(1,1600/Math.max(bmp.width,bmp.height));
@@ -502,6 +517,7 @@ async function upload(file){
   lastUploadMime=outType;
   const blob=new Blob([bytes],{type:outType});
   const h=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
+  lastMeta={x:h,size:bytes.byteLength,...await mediaMeta(blob,outType)};
   const auth=await sign({kind:24242,created_at:now(),content:"Upload file to Blossom",tags:[["t","upload"],["x",h],["expiration",String(now()+600)]]});
   const token=btoa(unescape(encodeURIComponent(JSON.stringify(auth))));
   const putTo=srv=>new Promise((resolve,reject)=>{
@@ -578,7 +594,7 @@ $("#go").onclick=async()=>{
     const HA=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
     const tags=[["t",TAG],["client","kalimat",...(HA?[HA,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],...tagsForMentions(c),...hs.map(h=>["t",h])];
     let t={kind:1,created_at:now(),content:c2,tags};
-    if(u){const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):(window.__probeMime||mime(u));window.__probeMime=null;t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...tags]}}
+    if(u){const M=f?lastMeta:{};const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):(window.__probeMime||mime(u));window.__probeMime=null;t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(M.x?["x "+M.x,"size "+M.size]:[]),...(M.dim?["dim "+M.dim]:[]),...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...(M.duration?[["duration",String(Math.round(M.duration))]]:[]),["published_at",String(now())],...tags]}}
     const ev=await sign(t);publish(ev);addCard(ev);
     st.textContent="تم إرسال المنشور إلى المرحّلات؛ قد يستغرق ظهوره لحظات";$("#dPost").close();$("#f").value="";selectedMediaBytes=null;selectedMediaFile=null;selectedMediaError="";$("#u").value="";$("#c").value="";$("#postPreview").replaceChildren();$("#postPreview").hidden=true;
   }catch(e){st.textContent="تعذّر النشر: "+(e&&e.message||e)}
