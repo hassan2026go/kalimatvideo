@@ -19,6 +19,10 @@
 
   let ICE = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   let cfg = { relays: [], stun: [], turn: [], announcement: "", ts: 0 };
+  /* مرحّلات البثّ الإضافية التي ينشرها المشرف؛ null = لم تُنشر بعد فتُستعمل قائمة js/config.js */
+  const cleanBc = (a) => (Array.isArray(a) ? a : []).filter((u) => typeof u === "string" && /^wss:\/\/[^\s]+$/.test(u) && u.length < 200).slice(0, 10);
+  window.kxBroadcast = null;
+  try { const b = JSON.parse(localStorage.getItem("kx-bc") || "null"); if (Array.isArray(b)) window.kxBroadcast = cleanBc(b); } catch (e) {}
 
   const $q = (s) => document.querySelector(s);
   const rid = () => Math.random().toString(36).slice(2, 12);
@@ -467,6 +471,7 @@
   function applyCfg(c) {
     if (!c || (c.ts || 0) <= (cfg.ts || 0)) return;
     cfg = c;
+    if (Array.isArray(c.broadcast)) { window.kxBroadcast = cleanBc(c.broadcast); try { localStorage.setItem("kx-bc", JSON.stringify(window.kxBroadcast)); } catch (e) {} }
     (c.relays || []).slice(0, 8).forEach((u) => {
       if (/^wss:\/\//.test(u) && !RELAYS.includes(u)) { RELAYS.push(u); window.open1(u); }
     });
@@ -480,7 +485,7 @@
   async function publishCfg(patch) {
     if (!sk) return toast("ادخل بمفتاحك الخاص لتنشر");
     const next = Object.assign({}, cfg, patch);
-    const data = { relays: next.relays || [], stun: next.stun || [], turn: next.turn || [], announcement: next.announcement || "", blockedDomains: next.blockedDomains || [] };
+    const data = { relays: next.relays || [], stun: next.stun || [], turn: next.turn || [], announcement: next.announcement || "", blockedDomains: next.blockedDomains || [], broadcast: Array.isArray(next.broadcast) ? next.broadcast : undefined };
     try {
       const ev = await sign({ kind: 30078, created_at: now(), content: JSON.stringify(data), tags: [["d", CFG_D], ["t", TAG]] });
       window.publish(ev);
@@ -573,6 +578,23 @@
     const btn = (t, fn, cls) => { const b = document.createElement("button"); b.className = cls || "b"; b.textContent = t; b.onclick = fn; b.style.marginTop = "6px"; return b; };
 
     const relaysTa = area((cfg.relays || []).join("\n"), 5, "wss://relay.example.com");
+    const bcDefault = Array.isArray(cfg.broadcast) ? cfg.broadcast : (window.kxBroadcast || ((window.KALIMAT_CONFIG || {}).BROADCAST_RELAYS) || []);
+    const bcTa = area(bcDefault.join("\n"), 5, "wss://relay.example.com");
+    const relOut = document.createElement("p"); relOut.style.cssText = "white-space:pre-wrap;direction:ltr;text-align:left;font-size:13px";
+    const testRelays = (ta) => {
+      const urls = lines(ta.value).filter((u) => /^wss:\/\/[^\s]+$/.test(u)).slice(0, 12);
+      relOut.textContent = urls.length ? "جارٍ الاختبار (حتى 5 ثوانٍ)…" : "لا توجد مرحّلات صالحة.";
+      const res = {};
+      const paint = () => { relOut.textContent = urls.map((u) => (res[u] === undefined ? "… " : res[u] ? "✓ " : "✗ ") + u).join("\n"); };
+      urls.forEach((u) => {
+        let w, done = false;
+        const fin = (okk) => { if (done) return; done = true; res[u] = okk; try { w && w.close(); } catch (e) {} paint(); };
+        try { w = new WebSocket(u); } catch (e) { return fin(false); }
+        w.onopen = () => fin(true); w.onerror = () => fin(false);
+        setTimeout(() => fin(false), 5000);
+      });
+      paint();
+    };
     const iceLines = [].concat(cfg.stun || [], (cfg.turn || []).map((t) => [].concat(t.urls).join(",") + "|" + t.username + "|" + t.credential));
     const iceTa = area(iceLines.join("\n"), 4, "stun:host:3478\nturn:host:3478|user|pass");
     const domTa = area((cfg.blockedDomains || []).join("\n"), 4, "example-bad.com\nphishing-site.net");
@@ -583,7 +605,15 @@
     d.append(
       Object.assign(document.createElement("p"), { className: "w", textContent: "هذه اللوحة للمشرف فقط. كل ما تنشره هنا يصل لجميع المستخدمين تلقائياً." }),
       h("المرحّلات (Relays)"), relaysTa,
+      Object.assign(document.createElement("p"), { className: "w", textContent: "مرحّلات يتصل بها كل مستخدم للقراءة والنشر (حتى 8)." }),
+      btn("اختبار هذه المرحّلات", () => testRelays(relaysTa), "b g"),
       btn("نشر المرحّلات للجميع", () => publishCfg({ relays: lines(relaysTa.value).filter((u) => /^wss:\/\//.test(u)) })),
+      h("مرحّلات البثّ الإضافية"),
+      Object.assign(document.createElement("p"), { className: "w", textContent: "تُرسل إليها المنشورات العامة والملفات الشخصية من كل مستخدم تلقائياً ليراها أكبر عدد في تطبيقات نوستر الأخرى (حتى 10). لا يتصل بها المستخدم للقراءة." }),
+      bcTa,
+      btn("اختبار هذه المرحّلات", () => testRelays(bcTa), "b g"),
+      relOut,
+      btn("نشر مرحّلات البثّ للجميع", () => publishCfg({ broadcast: lines(bcTa.value).filter((u) => /^wss:\/\/[^\s]+$/.test(u)).slice(0, 10) })),
       h("خوادم الاتصال للمكالمات"),
       Object.assign(document.createElement("p"), { className: "w", textContent: "سطر لكل خادم. STUN: stun:host:3478 — TURN: turn:host:3478|المستخدم|كلمة_السر (يمكن فصل عدة روابط بفاصلة، ويدعم turns: لمنفذ 443 المشفّر). تنبيه: هذه البيانات تُنشر علناً عبر نوستر فاستخدم حساباً مخصصاً قابلاً لتغيير كلمة سره." }),
       iceTa,

@@ -135,6 +135,7 @@
     return ev.kind === 1 && !ev.tags.some(function (t) { return t[0] === "e"; });
   }
   function broadcastList() {
+    if (Array.isArray(window.kxBroadcast)) return window.kxBroadcast;      // ينشرها المشرف من لوحة الإشراف
     var c = (window.KALIMAT_CONFIG || {}).BROADCAST_RELAYS;
     return Array.isArray(c) ? c : [];
   }
