@@ -14,5 +14,5 @@ window.KALIMAT_CONFIG = {
   /* عنوان خادم الجسر (Cloudflare Worker) الذي يبثّ المنشورات العامة لمرحّلات كثيرة ويعيد نشرها من حساب كلمات.
      مثل "https://kalimat-bridge.NAME.workers.dev" — الشرح في worker/BRIDGE.md. اتركه فارغاً فيبقى البثّ من التطبيق نفسه. */
   BRIDGE_URL: "",
-  HANDLER_ADDR: ""
+  HANDLER_ADDR: "31990:261da268aca26a25a34d4c7acf3fdeeaa8507bfb1243dc11f737f20b343b2d3f:kalimat"
 };

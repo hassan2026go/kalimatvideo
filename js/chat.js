@@ -214,6 +214,7 @@
     if (!ro) { view = "list"; return render(); }
     hd.textContent = (isGroup(ro) ? "👥 " : "") + titleOf(ro);
     inp.hidden = sd.hidden = false;
+    if (draftText) { inp.value = draftText; draftText = ""; }
     var info = el("small", { className: "w", textContent: isGroup(ro) ? "الأعضاء: " + ["أنت"].concat(names(ro)).join("، ") : "" });
     if (isGroup(ro)) L.append(info);
     var all = (ro.msgs || []).concat(ro.local || []);
@@ -261,7 +262,9 @@
   }
   var newTitle = "";
 
-  function open(peer) {
+  var draftText = "";
+  function open(peer, draft) {
+    draftText = typeof draft === "string" ? draft : "";
     if (!sk) { render(); return; }
     if (peer && HEX.test(peer)) {
       var members = [peer, pk].sort(), key = members.join(",");

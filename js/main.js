@@ -428,7 +428,7 @@ function openProf(p){
 /* dmIn: نقطة دخول الرسائل المفكوكة؛ extras.js يعترضها لإشارات المكالمات ثم يمرّر الباقي */
 function dmIn(r){if(window.kxChat)window.kxChat.add(r)}
 function startDM(){if(window.kxChat)window.kxChat.start()}
-function openDM(p){if(!ok())return;if(window.kxChat)window.kxChat.open(p||null)}
+function openDM(p,draft){if(!ok())return;if(window.kxChat)window.kxChat.open(p||null,draft)}
 
 function shrink(file,n=200){
   return new Promise((res,rej)=>{
@@ -745,6 +745,46 @@ function startNotes(){
   });
   updateNoteDot();
 }
+/*NT-BEGIN*/
+/* فتح الهدف الصحيح من الإشعار: المنشور المُعجَب به أو المُعاد نشره، أو التعليق/الرد نفسه (لا ملف المُرسِل) */
+function fetchEv(id,cb){
+  let done=false;const fin=x=>{if(done)return;done=true;cb(x)};
+  sub("nx",[{ids:[id]}],x=>{if(x&&x.id===id)fin(x)});
+  setTimeout(()=>fin(null),5000);
+}
+function showEv(ev,focusId){
+  closePage();addCard(ev);
+  setTimeout(()=>{const c=document.querySelector(`.card[data-id="${ev.id}"]`);c&&c.scrollIntoView()},300);
+  if(focusId)openCom(ev,focusId);
+}
+function showThread(rootId,focusId,src){
+  closePage();
+  fetchEv(rootId,ev=>{
+    if(!ev){toast("تعذّر العثور على المنشور");if(src)openProf(src.pubkey);return}
+    showEv(ev,focusId);
+  });
+}
+function openNoteTarget(e){
+  if(e.kind===3){openProf(e.pubkey);return}
+  const E=e.tags.filter(t=>t[0]==="e");
+  if(e.kind===1111){const r=e.tags.find(t=>t[0]==="E");return r?showThread(r[1],e.id,e):openProf(e.pubkey)}
+  if(e.kind===1){const r=E.find(t=>t[3]==="root")||E[0];return r?showThread(r[1],e.id,e):openProf(e.pubkey)}
+  if(e.kind===7){
+    const rt=E.find(t=>t[3]==="root");
+    if(rt&&E.length>1){const c=E.find(t=>t!==rt);return showThread(rt[1],c[1],e)}
+  }
+  const t=e.kind===7?E[E.length-1]:E[0];
+  if(!t)return openProf(e.pubkey);
+  closePage();
+  fetchEv(t[1],x=>{
+    if(!x){toast("تعذّر العثور على المنشور");openProf(e.pubkey);return}
+    const isCm=x.kind===1111||(x.kind===1&&x.tags.some(a=>a[0]==="e"));
+    if(!isCm)return showEv(x,null);
+    const r=x.kind===1111?x.tags.find(a=>a[0]==="E"):(x.tags.find(a=>a[0]==="e"&&a[3]==="root")||x.tags.find(a=>a[0]==="e"));
+    r?showThread(r[1],x.id,e):openProf(e.pubkey);
+  });
+}
+/*NT-END*/
 function renderNotes(){
   const L=$(".nl");if(!L)return;L.replaceChildren();
   notes.sort((a,b)=>b.created_at-a.created_at);
@@ -762,7 +802,7 @@ function renderNotes(){
       kindLabel=mention?"إشارة":reply?"رد":"تعليق";
     }
     const item=el("div",{className:"nt "+(readSet.has(e.id)?"read":"unread"),onclick:()=>{
-      readSet.add(e.id);saveReadNotes(readSet);item.classList.remove("unread");item.classList.add("read");updateNoteDot();openProf(e.pubkey);
+      readSet.add(e.id);saveReadNotes(readSet);item.classList.remove("unread");item.classList.add("read");updateNoteDot();openNoteTarget(e);
     }},el("i",{textContent:k[0]}),el("div",{},el("p",{textContent:nmOf(e.pubkey)+" "+k[1]},el("span",{className:"ntype",textContent:kindLabel})),el("small",{textContent:ago(e.created_at)})));
     L.append(item);
   });
@@ -922,8 +962,9 @@ function highlightMentions(node,text){
   });
 }
 
-function openCom(ev){
+function openCom(ev,focusId){
   window.__fbEv=ev;
+  let pendingFocus=focusId||null;
   const D=$("#dFb"),L=$("#fbl"),bar=$("#fbr"),inp=$("#fbi"),send=$("#fbs"),sortBtn=$("#fbSort");
   const cms=new Map(),lk=new Map(),open=new Set();
   let rt=null,tm,sortMode="new",likesTimer;
@@ -966,7 +1007,8 @@ function openCom(ev){
       el("button",{type:"button",className:s.has(pk)?"on":"",textContent:"أعجبني",onclick:()=>likeC(c)}),
       el("button",{type:"button",textContent:"رد",onclick:()=>{setRt(c);open.add(rootOf(c).id);render();inp.focus()}}),
       ...(c.pubkey===pk?[el("button",{type:"button",textContent:"حذف",onclick:()=>delC(c)})]:[]));
-    return el("div",{className:"kc"+(d?" kcr":"")+(s.size?" hr":"")},el("img",{className:"kav",alt:"",src:av(c.pubkey),onclick:()=>goProf(c.pubkey)}),el("div",{className:"kcb"},bub,meta));
+    const row=el("div",{className:"kc"+(d?" kcr":"")+(s.size?" hr":"")},el("img",{className:"kav",alt:"",src:av(c.pubkey),onclick:()=>goProf(c.pubkey)}),el("div",{className:"kcb"},bub,meta));
+    row.dataset.cid=c.id;return row;
   }
   function branch(c,d,out){
     out.push(item(c,d));
@@ -991,6 +1033,14 @@ function openCom(ev){
     $("#fbCt").textContent=all.length+" تعليق";$("#fbRxN").textContent=(cnt[ev.id]||{l:0}).l;
     if(!all.length){L.append(el("div",{className:"kbe"},el("b",{textContent:"لا توجد تعليقات بعد"}),el("small",{textContent:"كن أول من يعلّق."})));return}
     const out=[];tops.forEach(c=>branch(c,0,out));L.append(...out);
+    if(pendingFocus)queueMicrotask(tryFocus);
+  }
+  function tryFocus(){
+    if(!pendingFocus||!cms.has(pendingFocus))return;
+    const c=cms.get(pendingFocus),r=rootOf(c);
+    if(r.id!==c.id&&!open.has(r.id)){open.add(r.id);render();return}
+    const n=L.querySelector('[data-cid="'+pendingFocus+'"]');
+    if(n){pendingFocus=null;n.scrollIntoView({block:"center"});n.classList.add("kfocus");setTimeout(()=>n.classList.remove("kfocus"),2800)}
   }
   function refreshCommentLikes(){
     clearTimeout(likesTimer);
@@ -1075,15 +1125,54 @@ function openRx(ev){
   if(!L.children.length)L.append(el("p",{className:"mt",textContent:"لا تفاعلات بعد."}));
   b.append(row,L);if(!$("#dRx").open)$("#dRx").showModal();
 }
+const SAVE_MIME={mp4:"video/mp4",m4v:"video/mp4",mov:"video/quicktime",webm:"video/webm",ogv:"video/ogg",jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",avif:"image/avif"};
+const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+/* حفظ صورة/فيديو على الجهاز: أندرويد يحفظه في مجلد التنزيلات فيظهر في المعرض؛ آيفون يفتح قائمة المشاركة لاختيار «حفظ في الصور» */
+async function saveMedia(urls){
+  const list=[].concat(urls).filter(u=>u&&/^https:\/\//.test(u));
+  const files=list.filter(u=>!/\.m3u8(\?|#|$)/i.test(u));
+  if(list.length&&!files.length){toast("هذا المقطع بث متقطع (HLS) ولا يمكن حفظه");return}
+  if(!files.length){toast("تعذّر حفظ هذا الملف");return}
+  toast("جارٍ التنزيل… قد يستغرق الفيديو لحظات");
+  for(const u of files){
+    try{
+      const r=await fetch(u,{mode:"cors"});if(!r.ok)continue;
+      let b=await r.blob();
+      const ext=(((u.split("?")[0].match(/\.([A-Za-z0-9]{2,5})$/)||[])[1])||(b.type.split("/")[1]||"bin").split(";")[0]).toLowerCase();
+      const type=b.type&&b.type!=="application/octet-stream"?b.type:(SAVE_MIME[ext]||b.type);
+      b=new Blob([b],{type});
+      const name="kalimat-"+Date.now()+"."+ext;
+      if(isIOS()&&navigator.canShare){
+        const f=new File([b],name,{type});
+        if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e&&e.name==="AbortError")return}}
+      }
+      const a=document.createElement("a"),o=URL.createObjectURL(b);
+      a.href=o;a.download=name;document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(o),20000);
+      toast(isIOS()?"تم الحفظ في تطبيق الملفات":"تم الحفظ في التنزيلات، ويظهر في المعرض (ألبوم Download)");
+      return;
+    }catch{}
+  }
+  if(files[0]){window.open(files[0],"_blank","noopener");toast("افتح الملف واضغط مطولاً عليه ثم اختر حفظ")}
+}
 function openShare(ev){
   const b=$("#shb");b.replaceChildren();const link=location.href.split("#")[0]+"#post="+ev.id;
+  const m=media(ev),mu=m&&m[0],mfb=(m&&Array.isArray(m[2]))?m[2]:[],txt=(ev.content||"").trim();
+  const nev=()=>{try{return NT.nip19.neventEncode({id:ev.id,author:ev.pubkey,kind:ev.kind,relays:RELAYS.slice(0,2)})}catch{return ""}};
+  const copy=(t,msg)=>{navigator.clipboard.writeText(t).then(()=>toast(msg)).catch(()=>toast("تعذّر النسخ"));$("#dSh").close()};
+  const btn=(label,fn,g)=>el("button",{className:"b"+(g?" g":""),textContent:label,onclick:fn});
   b.append(
-    el("button",{className:"b",textContent:"↗ مشاركة خارجية",onclick:()=>{navigator.share?navigator.share({url:link,text:(ev.content||"").slice(0,80)}).catch(()=>{}):navigator.clipboard.writeText(link).then(()=>toast("تم نسخ الرابط"));$("#dSh").close()}}),
-    el("button",{className:"b g",textContent:"↻ إعادة نشر على kalimat",onclick:async()=>{
+    btn("↗ مشاركة خارجية",()=>{navigator.share?navigator.share({url:link,text:txt.slice(0,80)}).catch(()=>{}):navigator.clipboard.writeText(link).then(()=>toast("تم نسخ الرابط"));$("#dSh").close()}),
+    btn(myRep.has(ev.id)?"↻ أعدت نشره ✓":"↻ إعادة نشر على kalimat",async()=>{
       if(!ok())return;if(myRep.has(ev.id)){toast("أعدت نشره من قبل");return}
       try{const r=await sign({kind:ev.kind==1?6:16,created_at:now(),content:JSON.stringify(ev),tags:[["e",ev.id],["p",ev.pubkey],["k",String(ev.kind)],["t",TAG]]});publish(r);myRep.add(ev.id);$("#dSh").close();toast("تمت إعادة النشر")}catch{}
-    }}),
-    el("button",{className:"b g",textContent:"🔗 نسخ الرابط",onclick:()=>{navigator.clipboard.writeText(link);$("#dSh").close();toast("تم نسخ الرابط")}}));
+    },true),
+    btn("✉ إرسال لصديق في رسالة خاصة",()=>{$("#dSh").close();openDM(null,(txt?txt.slice(0,80)+"\n":"")+link)},true),
+    btn("🔗 نسخ الرابط",()=>copy(link,"تم نسخ الرابط"),true),
+    ...(txt?[btn("📋 نسخ النص",()=>copy(txt,"تم نسخ النص"),true)]:[]),
+    ...(mu?[btn(m[1]==="i"?"⬇ حفظ الصورة في المعرض":"⬇ حفظ الفيديو في المعرض",()=>{$("#dSh").close();saveMedia([mu,...mfb])},true)]:[]),
+    btn("🌐 نسخ رابط نوستر (nostr:)",()=>copy("nostr:"+nev(),"تم نسخ رابط نوستر"),true),
+    btn("🔗 رابط ويب لمن لا يستعمل نوستر (njump.me)",()=>copy("https://njump.me/"+nev(),"تم نسخ الرابط"),true));
   $("#dSh").showModal();
 }
 function setHid(id,p,on){
@@ -1118,6 +1207,7 @@ function postMenu(ev){
       el("button",{className:"b dl",textContent:"🗑 حذف المنشور",onclick:async()=>{if(!confirm("حذف هذا المنشور؟"))return;try{await delEv(ev);$("#dAct").close()}catch(e){st.textContent="تعذّر الحذف: "+(e&&e.message||e)}}}),st);
   }else b.append(el("button",{className:"b g",textContent:"👤 عرض الملف الشخصي",onclick:()=>{$("#dAct").close();openProf(ev.pubkey)}}),
     el("button",{className:"b dl",textContent:"🚫 حظر المستخدم",onclick:()=>{if(confirm("حظر هذا المستخدم؟ لن ترى منشوراته.")){block(ev.pubkey);$("#dAct").close()}}}));
+  {const m=media(ev);if(m&&m[0])b.prepend(el("button",{className:"b",textContent:m[1]==="i"?"⬇ حفظ الصورة في المعرض":"⬇ حفظ الفيديو في المعرض",onclick:()=>{$("#dAct").close();saveMedia([m[0],...(Array.isArray(m[2])?m[2]:[])])}}))}
   $("#dAct").showModal();
 }
 $("#xRx").onclick=()=>$("#dRx").close();$("#xSh").onclick=()=>$("#dSh").close();
