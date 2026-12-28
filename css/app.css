@@ -426,3 +426,6 @@ body.kx-off #top{margin-top:26px}
 .kx-play{position:relative;z-index:1;border:0;border-radius:999px;padding:12px 26px;font:700 16px inherit;font-family:inherit;color:#fff;background:linear-gradient(180deg,#2ab3ff,#0a78c8);cursor:pointer}
 .kx-er{font-size:13px;color:#ffb4b4;margin:0;line-height:1.6}
 .kx-ft{display:flex;justify-content:center}.kx-ft .lk-chip{padding:6px 12px;font-size:12px}
+
+/* تمييز التعليق المقصود عند فتحه من إشعار */
+.kc.kfocus{outline:2px solid #2ab3ff;border-radius:14px;background:rgba(42,179,255,.14);transition:background .4s}
