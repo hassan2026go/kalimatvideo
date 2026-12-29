@@ -355,6 +355,17 @@
   window.postMenu = function (ev) {
     const r = origPostMenu.apply(this, arguments);
     const box = document.getElementById("ab");
+    if (box && ev.pubkey === pk && [1, 20, 21, 22].includes(ev.kind)) {
+      const pb = document.createElement("button");
+      pb.className = "b g";
+      pb.textContent = "📌 تثبيت في ملفي الشخصي";
+      pb.onclick = async () => {
+        const pa = document.getElementById("dAct"); if (pa && pa.open) pa.close();
+        try { const pe = await sign({ kind: 10001, created_at: now(), content: "", tags: [["e", ev.id]] }); window.publish(pe); toast("تم تثبيت المنشور في ملفك الشخصي"); }
+        catch (x) { toast("تعذّر التثبيت"); }
+      };
+      box.append(pb);
+    }
     if (box && ev.pubkey !== pk) {
       const b = document.createElement("button");
       b.className = "b dl";

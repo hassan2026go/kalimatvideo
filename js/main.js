@@ -234,7 +234,7 @@ if(seen.has(ev.id))return;
   const rl=rp?el("small",{className:"rpl",textContent:"↻ أعاد نشره "+nmOf(rp.pubkey)}):null;if(rl){rl.dataset.rp=rp.pubkey;wantProfile(rp.pubkey)}
   const mb=el("button",{className:"ib mb",textContent:"⋯",ariaLabel:"خيارات المنشور",onclick:()=>postMenu(ev)});mb.style.display="none";
   const card=el("section",{className:"card"},m,
-    el("div",{className:"side"},el("div",{className:"avw"},el("img",{className:"av",alt:"",src:LOGO,onclick:()=>openProf(ev.pubkey)}),fb),like,com,share,save,mb),
+    el("div",{className:"side"},el("div",{className:"avw"},el("img",{className:"av",alt:"",src:LOGO,onclick:()=>openProf(ev.pubkey)}),fb),like,...(window.kxZap?[kxZap.button(ev)]:[]),com,share,save,mb),
     el("div",{className:"info"},el("b",{className:"nm",textContent:"@"+NT.nip19.npubEncode(ev.pubkey).slice(5,13),onclick:()=>openProf(ev.pubkey)}),el("small",{className:"dt",textContent:fdate(ev.created_at)}),...(rl?[rl]:[]),capEl(T=="t"?"":(cap||ev.tags.find(t=>t[0]=="title")?.[1]||""))));
   {const cwt=ev.tags.find(t=>t[0]==="content-warning");
    if(cwt){
@@ -407,15 +407,24 @@ function openProf(p){
   if(/^(https:|data:image\/)/.test(d.picture||""))im.src=d.picture;
   b.append(im,el("h2",{textContent:d.display_name||d.name||NT.nip19.npubEncode(p).slice(0,16)+"…"}),
     el("p",{className:"cm",textContent:d.about||"لا يوجد وصف بعد"}));
+  if(/^https:\/\//.test(d.banner||""))b.prepend(el("img",{className:"pbanner",alt:"",src:d.banner,referrerPolicy:"no-referrer"}));
+  if(d.website&&window.kxLinks&&kxLinks.check(d.website).ok)b.append(kxLinks.chip(d.website));
+  if(/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.lud16||""))b.append(el("small",{className:"cm",textContent:"⚡ "+d.lud16}));
   if(p==pk){
     const n=el("input",{placeholder:"الاسم",value:d.name||""}),a=el("textarea",{rows:2,placeholder:"نبذة عنك",value:d.about||""});
+    const web=el("input",{placeholder:"موقعك (https://…) اختياري",value:d.website||""}),ln=el("input",{placeholder:"عنوان Lightning لاستلام الإكراميات (name@wallet.com)",value:d.lud16||""});
+    const bpic=el("input",{type:"file",accept:"image/*"});bpic.className="file-picker-accessible";
     const pic=el("input",{type:"file",accept:"image/*"}),st=el("div",{id:"st"});
     pic.className="file-picker-accessible";pic.onchange=()=>{if(pic.files[0])im.src=URL.createObjectURL(pic.files[0])};im.onclick=()=>pic.click();
-    b.append(el("button",{className:"b g",textContent:"📷 تغيير الصورة من المعرض",onclick:()=>pic.click()}),pic,n,a,
+    b.append(el("button",{className:"b g",textContent:"📷 تغيير الصورة من المعرض",onclick:()=>pic.click()}),pic,el("button",{className:"b g",textContent:"🖼️ تغيير صورة الغلاف",onclick:()=>bpic.click()}),bpic,n,a,web,ln,
       el("button",{className:"b",textContent:"حفظ الملف الشخصي",onclick:async()=>{
         try{
           st.textContent="جارٍ الحفظ…";let u=d.picture;if(pic.files[0]){st.textContent="جارٍ رفع الصورة…";u=await upload(pic.files[0])}
-          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u};
+          let bu=d.banner;if(bpic.files[0]){st.textContent="جارٍ رفع الغلاف…";bu=await upload(bpic.files[0])}
+          const w=web.value.trim(),l=ln.value.trim();
+          if(w&&!/^https:\/\/[^\s]+$/.test(w))throw new Error("الموقع يجب أن يبدأ بـ https://");
+          if(l&&!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(l))throw new Error("عنوان Lightning غير صالح (مثل name@wallet.com)");
+          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u,banner:bu,website:w||undefined,lud16:l||undefined};
           const ev=await sign({kind:0,created_at:now(),content:JSON.stringify(nd),tags:[]});
           publish(ev);profiles[p]=nd;st.textContent="تم الحفظ";
           document.querySelectorAll(`[data-pk="${p}"] .nm`).forEach(x=>x.textContent="@"+nd.name);
@@ -424,12 +433,27 @@ function openProf(p){
       }}),st,el("button",{className:"b g",textContent:"⚙ الإعدادات",onclick:()=>{$("#dP").close();openSet()}}));
   }else b.append(
     ...(follows.has(p)?[]:[el("button",{className:"b follow-profile",textContent:"متابعة",dataset:{followPk:p},onclick:e=>follow(p,e.currentTarget)})]),
-    el("button",{className:"b g",textContent:"رسالة خاصة",onclick:()=>{$("#dP").close();openDM(p)}}));
+    el("button",{className:"b g",textContent:"رسالة خاصة",onclick:()=>{$("#dP").close();openDM(p)}}),
+    ...(window.kxZap?[el("button",{className:"b g",textContent:"⚡ إرسال إكرامية",onclick:()=>{$("#dP").close();kxZap.open({pubkey:p})}})]:[]));
+  const stat=el("div",{className:"pstat"}),sp=el("span",{textContent:"المنشورات 0"}),sf=el("span",{textContent:"يتابع …"}),sr=el("span",{textContent:"متابِعون …"});
+  stat.append(sp,sf,sr);b.append(stat);
   const g=el("div",{className:"gr"});b.append(g);
+  let np=0;
+  const tileOf=e=>{
+    const [u,ty]=media(e);
+    const t=u&&ty=="i"&&/^https:/.test(u)?el("img",{src:u,loading:"lazy",alt:""}):el("div",{textContent:u?"▶":(window.kxVoice&&kxVoice.audioOf(e))?"🎙️":(e.content||"").slice(0,40)});
+    t.onclick=()=>{$("#dP").close();showEv(e,null)};return t;
+  };
   sub("pp",[{kinds:[1,20,21,22],authors:[p],"#t":[TAG],limit:30}],e=>{
     if(e.kind==1&&e.tags.some(t=>t[0]=="e"))return;
-    const [u,ty]=media(e);
-    g.append(u&&ty=="i"&&/^https:/.test(u)?el("img",{src:u,loading:"lazy",alt:""}):el("div",{textContent:u?"▶":e.content.slice(0,40)}));
+    if(window.kxMod&&kxMod.blockedEvent(e))return;
+    np++;sp.textContent="المنشورات "+np+(np>=30?"+":"");g.append(tileOf(e));
+  });
+  sub("pf1",[{kinds:[3],authors:[p],limit:1}],e=>{sf.textContent="يتابع "+e.tags.filter(t=>t[0]=="p").length});
+  {const fol=new Set();sub("pf2",[{kinds:[3],"#p":[p],limit:500}],e=>{fol.add(e.pubkey);sr.textContent="متابِعون ≥ "+fol.size})}
+  sub("pn",[{kinds:[10001],authors:[p],limit:1}],e=>{
+    const t=e.tags.find(x=>x[0]=="e");if(!t)return;
+    fetchEv(t[1],x=>{if(!x||x.pubkey!==p||(window.kxMod&&kxMod.blockedEvent(x)))return;const tl=tileOf(x);tl.title="منشور مثبّت";g.prepend(el("div",{className:"pin"},tl,el("small",{textContent:"📌"})))});
   });
   wantProfile(p);$("#dP").showModal();
 }
@@ -509,18 +533,20 @@ async function snapshotSelectedFile(file){
     selectedMediaBytes=buffer;
   }catch(e){selectedMediaError="تعذرت قراءة الملف من الهاتف. أعد اختياره من المعرض وانتظر اكتمال المعاينة ثم اضغط نشر.";}
 }
-async function upload(file){
+async function upload(file,opts){
+  const raw=!!(opts&&opts.raw);   /* raw: بايتات مشفّرة جاهزة (ملفات الرسائل الخاصة) بلا فحص نوع ولا تصغير */
   if(!file)throw new Error("لم يتم اختيار ملف");
-  if(selectedMediaFile!==file||!selectedMediaBytes)await snapshotSelectedFile(file);
+  if(raw){selectedMediaBytes=new Uint8Array(await file.arrayBuffer());selectedMediaFile=file}
+  else if(selectedMediaFile!==file||!selectedMediaBytes)await snapshotSelectedFile(file);
   if(!selectedMediaBytes)throw new Error(selectedMediaError||"تعذرت قراءة الملف؛ أعد اختياره من المعرض ثم انتظر المعاينة");
   const ext=(file.name.split(".").pop()||"").toLowerCase();
   const guessedType=file.type||({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",avif:"image/avif",bmp:"image/bmp",mp4:"video/mp4",m4v:"video/mp4",mov:"video/quicktime",webm:"video/webm",ogv:"video/ogg",m3u8:"application/x-mpegURL"}[ext]||"");
-  if(!/^image\//.test(guessedType)&&!/^video\//.test(guessedType)&&!/^audio\//.test(guessedType)&&guessedType!="application/x-mpegURL")throw new Error("تعذّر تحديد نوع الملف؛ اختر صورة أو فيديو بصيغة معروفة");
+  if(!raw&&!/^image\//.test(guessedType)&&!/^video\//.test(guessedType)&&!/^audio\//.test(guessedType)&&guessedType!="application/x-mpegURL")throw new Error("تعذّر تحديد نوع الملف؛ اختر صورة أو فيديو بصيغة معروفة");
   if(file.size>200*1024*1024)throw new Error("حجم الملف أكبر من 200 ميغابايت");
   if(!crypto.subtle)throw new Error("المتصفح لا يدعم التحقق الآمن المطلوب لرفع الملفات؛ افتح المنصة في Chrome");
-  let bytes=selectedMediaBytes,outType=guessedType;
+  let bytes=selectedMediaBytes,outType=raw?"application/octet-stream":guessedType;
   /* تصغير الصور الكبيرة قبل الرفع: يوفر بيانات الرافع والمشاهدين (حتى 1600px، جودة 85%) */
-  if(/^image\/(jpeg|png)$/.test(guessedType)&&bytes.byteLength>500*1024){
+  if(!raw&&/^image\/(jpeg|png)$/.test(guessedType)&&bytes.byteLength>500*1024){
     try{const r=await shrinkImage(bytes,guessedType);if(r&&r.bytes.byteLength<bytes.byteLength*0.9){bytes=r.bytes;outType=r.type}}catch{}
   }
   lastUploadMime=outType;
@@ -674,12 +700,65 @@ const sc=id=>{const x=cnt[id]||{l:0,c:0};return x.l+x.c};
 const tobs=new IntersectionObserver(es=>es.forEach(e=>{
   if(!e.isIntersecting)return;const v=e.target;tobs.unobserve(v);v.src=v.dataset.src+"#t=0.1"}),{rootMargin:"300px"});
 function lazyThumb(u){const v=el("video",{muted:true,preload:"metadata",playsInline:true});v.dataset.src=u;tobs.observe(v);return v}
+const CATS=[["تلاوات","تلاوة"],["قرآن","قرآن"],["أناشيد","أناشيد"],["شعر","شعر"],["خواطر","خواطر"],["حكم","حكم"],["تعليم","تعليم"],["فكاهة","فكاهة"],["طبيعة","طبيعة"],["طبخ","طبخ"],["رياضة","رياضة"],["سفر","سفر"]];
 function openExplore(){
   setNav("nExplore");let mode="new";
-  const si=el("input",{className:"si",placeholder:"ابحث بوسم #… أو معرّف npub…",enterKeyHint:"search"});
+  const si=el("input",{className:"si",placeholder:"ابحث: كلمة، #وسم، اسم شخص، أو npub…",enterKeyHint:"search"});
+  const res=el("div",{className:"xres"}),chips=el("div",{className:"xchips"}),trend=el("div",{className:"xchips"});
+  const chip=(label,tag)=>el("button",{className:"chip",textContent:label,onclick:()=>{closePage();showTag(tag)}});
+  CATS.forEach(([l,t])=>chips.append(chip(l,t)));
+  /* وسوم رائجة: عدد الكتّاب المختلفين الذين استعملوا الوسم في آخر 7 أيام */
+  const tc=new Map();let tt=0;
+  const drawTrend=()=>{trend.replaceChildren();const top=[...tc.entries()].sort((a,b)=>b[1].a.size-a[1].a.size).slice(0,14);
+    if(!top.length)trend.append(el("small",{className:"mt",textContent:"لا وسوم رائجة بعد"}));
+    top.forEach(([h,m])=>trend.append(chip("#"+h+" · "+m.a.size,h)))};
+  sub("trend",[{kinds:[1,20,21,22],"#t":[TAG],since:now()-7*86400,limit:300}],e=>{
+    if(isBlocked(e.pubkey)||(window.kxMod&&kxMod.blockedEvent(e)))return;
+    if(e.kind==1&&e.tags.some(t=>t[0]=="e"))return;
+    e.tags.forEach(t=>{
+      if(t[0]!="t")return;const h=String(t[1]||"").toLowerCase();
+      if(!h||h==TAG||h=="kalimat"||h.length>30)return;
+      let m=tc.get(h);if(!m){m={a:new Set()};tc.set(h,m)}m.a.add(e.pubkey);
+    });
+    clearTimeout(tt);tt=setTimeout(drawTrend,500);
+  });
+  setTimeout(()=>{if(!tc.size)drawTrend()},3000);
+  /* البحث: نص (مرحّلات NIP-50 + المحمَّل محلياً، مع تصفية عندنا) وأشخاص */
+  const tile=e=>{
+    const [u,ty]=media(e);
+    const th=u&&ty=="i"&&/^https:/.test(u)?el("img",{src:u,loading:"lazy",alt:""}):el("div",{className:"tt",textContent:(e.content||"").replace(/https?:\/\/\S+/g,"").trim().slice(0,90)||(u?"🎬 فيديو":"🎙️ صوت")});
+    return el("div",{className:"tile",onclick:()=>showEv(e,null)},th,el("b",{textContent:nmOf(e.pubkey)}));
+  };
+  const runSearch=q=>{
+    const ql=q.toLowerCase(),posts=new Map(),people=new Map();let dt=0;
+    const draw=()=>{
+      res.replaceChildren();
+      res.append(el("h3",{className:"mt",textContent:"أشخاص"}));
+      if(!people.size)res.append(el("small",{className:"mt",textContent:"لا نتائج"}));
+      [...people.values()].slice(0,8).forEach(([pkx,d])=>{
+        const im=el("img",{className:"av",alt:""});im.style.cssText="width:34px;height:34px";if(/^https:/.test(d.picture||""))im.src=d.picture;
+        res.append(el("button",{className:"b g",onclick:()=>openProf(pkx)},im,el("span",{textContent:" "+(d.display_name||d.name)})));
+      });
+      res.append(el("h3",{className:"mt",textContent:"منشورات"}));
+      const g2=el("div",{className:"eg"});
+      if(!posts.size)res.append(el("small",{className:"mt",textContent:"لا نتائج"}));
+      [...posts.values()].sort((a,b)=>b.created_at-a.created_at).slice(0,30).forEach(e=>g2.append(tile(e)));
+      res.append(g2);
+    };
+    const hit=e=>((e.content||"")+" "+((e.tags.find(t=>t[0]=="title")||[])[1]||"")).toLowerCase().includes(ql);
+    const take=e=>{if(isBlocked(e.pubkey)||(window.kxMod&&kxMod.blockedEvent(e))||(e.kind==1&&e.tags.some(t=>t[0]=="e"))||!hit(e)||posts.has(e.id))return;posts.set(e.id,e);wantProfile(e.pubkey);clearTimeout(dt);dt=setTimeout(draw,300)};
+    sub("xs",[{kinds:[1,20,21,22],"#t":[TAG],search:q,limit:40},{kinds:[1,20,21,22],"#t":[TAG],limit:200}],take);
+    sub("xp",[{kinds:[0],search:q,limit:20}],e=>{
+      try{const d=JSON.parse(e.content),n=((d.display_name||d.name)||"").toLowerCase();
+        if(n.includes(ql)&&!isBlocked(e.pubkey)&&!people.has(e.pubkey)){people.set(e.pubkey,[e.pubkey,d]);clearTimeout(dt);dt=setTimeout(draw,300)}}catch{}
+    });
+    draw();
+  };
   si.onkeydown=e=>{
     if(e.key!="Enter")return;const v=si.value.trim();if(!v)return;
-    if(/^npub1/.test(v)){try{openProf(NT.nip19.decode(v).data)}catch{}}else{closePage();showTag(v.replace(/^#/,"").toLowerCase())}
+    if(/^(npub1|nprofile1)/.test(v)){try{const d=NT.nip19.decode(v);openProf(d.type=="npub"?d.data:d.data.pubkey)}catch{}}
+    else if(/^#/.test(v)){closePage();showTag(v.replace(/^#/,"").toLowerCase())}
+    else runSearch(v);
   };
   const g=el("div",{className:"eg"}),tabs=el("div",{className:"xt"});
   const fill=()=>{
@@ -693,7 +772,7 @@ function openExplore(){
     });
   };
   [["new","الأحدث"],["top","الأكثر تفاعلاً"],["old","منشورات أقدم"]].forEach(([k,t])=>tabs.append(el("button",{className:k==mode?"on":"",textContent:t,onclick:e=>{mode=k;[...tabs.children].forEach(y=>y.classList.toggle("on",y==e.target));fill()}})));
-  page("استكشاف",[si,tabs,g]);fill();
+  page("استكشاف",[si,res,el("h3",{className:"mt",textContent:"الأقسام"}),chips,el("h3",{className:"mt",textContent:"وسوم رائجة هذا الأسبوع"}),trend,tabs,g]);fill();
 }
 const READ_NOTES_KEY="kalimat_read_notifications_v1";
 function readNotesSet(){try{return new Set(JSON.parse(localStorage.getItem(READ_NOTES_KEY)||"[]"))}catch{return new Set()}}
@@ -881,6 +960,9 @@ function openProf(p){
     const n=el("input",{className:"si",placeholder:"الاسم",value:d.name||""}),a=el("textarea",{className:"si",rows:3,placeholder:"نبذة عنك",value:d.about||""});
     const pic=el("input",{type:"file",accept:"image/*",id:"profile-picture-input",name:"profilePicture"});
     const picUrl=el("input",{className:"si",type:"url",placeholder:"أو ضع رابط صورة شخصية مباشر https://…",dir:"ltr",value:""});
+    const web2=el("input",{className:"si",type:"url",placeholder:"موقعك https://… (اختياري)",dir:"ltr",value:d.website||""}),ln2=el("input",{className:"si",placeholder:"عنوان Lightning لاستلام الإكراميات ⚡ (name@wallet.com)",dir:"ltr",value:d.lud16||""});
+    const bpic2=el("input",{type:"file",accept:"image/*"});bpic2.className="profile-file-input";
+    const bBtn=el("button",{type:"button",className:"b g",textContent:"🖼️ تغيير صورة الغلاف",onclick:()=>bpic2.click()});
     const st=el("div",{className:"profile-status","aria-live":"polite"});
     pic.className="profile-file-input";
     pic.setAttribute("aria-label","اختيار صورة شخصية من المعرض");
@@ -893,13 +975,17 @@ function openProf(p){
     });
     picUrl.addEventListener("input",()=>{const u=picUrl.value.trim();if(/^https:\/\//i.test(u)){av.src=u;editPreview.src=u;if(pic.files.length)pic.value=""}});
     const chooseLabel=el("label",{className:"b g profile-choose-label",htmlFor:"profile-picture-input",textContent:"📷 اضغط هنا لاختيار صورة من المعرض"});
-    form.append(el("div",{className:"profile-image-picker"},editPreview,chooseLabel,pic,picUrl),n,a,
+    form.append(el("div",{className:"profile-image-picker"},editPreview,chooseLabel,pic,picUrl),n,a,web2,ln2,bBtn,bpic2,
       el("button",{className:"b",textContent:"حفظ التعديلات",onclick:async()=>{
         try{
           st.textContent="جارٍ حفظ الملف الشخصي…";let u=d.picture||"";
           if(pic.files&&pic.files[0]){st.textContent="جارٍ رفع الصورة الشخصية…";u=await upload(pic.files[0])}
           else if(picUrl.value.trim()){if(!/^https:\/\//i.test(picUrl.value.trim()))throw new Error("رابط الصورة يجب أن يبدأ بـ https://");u=picUrl.value.trim()}
-          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u};
+          let bu2=d.banner;if(bpic2.files&&bpic2.files[0]){st.textContent="جارٍ رفع الغلاف…";bu2=await upload(bpic2.files[0])}
+          const w2=web2.value.trim(),l2=ln2.value.trim();
+          if(w2&&!/^https:\/\/[^\s]+$/.test(w2))throw new Error("الموقع يجب أن يبدأ بـ https://");
+          if(l2&&!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(l2))throw new Error("عنوان Lightning غير صالح (مثل name@wallet.com)");
+          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u,banner:bu2,website:w2||undefined,lud16:l2||undefined};
           const ev=await sign({kind:0,created_at:now(),content:JSON.stringify(nd),tags:[]});
           profiles[p]=nd;fill();
           try{publish(ev);st.textContent="تم حفظ الملف وإرسال التحديث ✓"}catch{st.textContent="تم حفظ التعديل محلياً لكن تعذّر إرساله إلى المرحّلات"}
