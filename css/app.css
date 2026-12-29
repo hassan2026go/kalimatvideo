@@ -464,3 +464,35 @@ body.kx-off #top{margin-top:26px}
 .kmod-card .kmn{font-size:12px;opacity:.8;margin:2px 0}
 .kmod-card .kmb{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.kmod-card .kmb button{flex:1 1 40%;margin:0;padding:8px 6px;font-size:13px}
 .kmod-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;direction:rtl}.kmod-row button{margin:0;padding:4px 10px;font-size:12px}
+
+/* إكراميات */
+.side .zap-action .ic{color:#ffd24a}
+#kxZap h2{margin:0 0 8px;font-size:18px}
+.kz-amts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.kz-a{flex:1 1 56px;border:1px solid #1d5f86;background:#0d2f44;color:#fff;border-radius:12px;padding:10px 6px;font:inherit}
+.kz-a.on{background:#0a78c8;border-color:#2ab3ff}
+#kxZap input{width:100%;box-sizing:border-box;margin:6px 0}
+.kz-out{display:flex;flex-direction:column;gap:8px;margin:10px 0}.kz-out .b{text-align:center;text-decoration:none;margin:0}
+
+/* رسائل خاصة: ملفات، ردود، تفاعلات */
+.dmw{display:flex;flex-direction:column;align-items:flex-start;margin:4px 0}
+.dmw.me{align-items:flex-end}
+.dmw .cm{max-width:86%}
+.dmq{font-size:12px;opacity:.75;border-right:3px solid #2ab3ff;padding:0 8px;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dmrx{font-size:14px;margin-top:2px;background:#0d2f44;border-radius:12px;padding:1px 8px}
+.dmact{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.dmact button{border:1px solid #1d5f86;background:#0d2f44;color:#fff;border-radius:12px;padding:4px 8px;font:inherit;font-size:14px}
+.dmf img,.dmf video{max-width:100%;border-radius:10px;display:block}.dmf audio{width:220px;max-width:100%}
+.dmf .b{margin:0;padding:8px 10px;font-size:13px}
+#dr{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0d2f44;border-radius:10px;padding:6px 10px;font-size:13px;margin:6px 0}
+#dr[hidden],#dtools[hidden]{display:none}
+#dr button{border:0;background:none;color:#ff9d9d;font-size:16px}
+#dtools{display:flex;gap:8px;margin:6px 0}#dtools .b{flex:1;margin:0}
+
+/* استكشاف وملف شخصي */
+.xchips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.xres{margin:6px 0}
+.xres .b{display:flex;align-items:center;gap:8px;text-align:right}
+.pbanner{width:100%;height:110px;object-fit:cover;border-radius:12px;margin-bottom:-30px;display:block}
+.pstat{display:flex;gap:14px;justify-content:center;font-size:13px;opacity:.9;margin:8px 0;flex-wrap:wrap}
+.gr .pin{position:relative}.gr .pin small{position:absolute;top:2px;right:4px}
