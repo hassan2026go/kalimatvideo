@@ -449,3 +449,18 @@ body.kx-off #top{margin-top:26px}
 #voiceBox audio{flex:1;min-width:0;height:36px}
 #voiceBox button{border:0;background:none;color:#ff9d9d;font-size:18px;padding:4px 8px}
 .kpill #fbm{font-size:17px;color:inherit}
+
+/* تحذير المحتوى الحساس والإبلاغ */
+.cwl{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0;color:#ffd27f}
+.cwl input{width:auto;margin:0}
+.cw{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,12,16,.92);-webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px);text-align:center;padding:24px}
+.cw b{font-size:20px}.cw small{opacity:.8;font-size:14px}
+#kxRep h3{margin:0 0 6px}
+#kxRep .kr-row{display:flex;gap:8px;margin-top:10px}#kxRep .kr-row .b{flex:1;margin:0}
+.kmod-card{border:1px solid #1d5f86;border-radius:14px;padding:10px;margin:8px 0;background:#0d2f44}
+.kmod-card .kmh{font-size:13px;color:#ffd27f;margin-bottom:6px}
+.kmod-card .kmp{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13px}
+.kmod-card .kmp img{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none}
+.kmod-card .kmn{font-size:12px;opacity:.8;margin:2px 0}
+.kmod-card .kmb{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.kmod-card .kmb button{flex:1 1 40%;margin:0;padding:8px 6px;font-size:13px}
+.kmod-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;direction:rtl}.kmod-row button{margin:0;padding:4px 10px;font-size:12px}
