@@ -115,9 +115,9 @@ nav .plus{width:56px;height:56px;height:56px;border-radius:19px;margin-top:-18px
 
 #empty{flex-direction:column;gap:6px}
 #empty::before{content:"";display:block;width:92px;height:92px;margin:0 auto 14px;border-radius:26px;background:var(--logo) center/cover;box-shadow:0 0 44px #19bfff99,0 0 0 1px #8fe4ff55}
-#top::after,nav::before{content:"";position:absolute;left:8%;right:8%;height:1px;background:linear-gradient(90deg,transparent,#19bfff,transparent);box-shadow:0 0 14px #19bfff}
-#top::after{bottom:0}nav::before{top:0}
-.card::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,#03163ad9,#0000 40%),radial-gradient(circle at 50% 112%,#0a6fd866,#0000 58%)}
+#top::after{content:"";position:absolute;left:8%;right:8%;height:1px;background:linear-gradient(90deg,transparent,#19bfff,transparent);box-shadow:0 0 14px #19bfff}
+#top::after{bottom:0}
+.card::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,rgba(0,0,0,.5),rgba(0,0,0,0) 24%)}
 .ib{text-shadow:0 0 12px #19bfffaa,0 1px 6px #000}
 .av{box-shadow:0 0 14px #19bfff88}
 .t.on{text-shadow:0 0 12px #19bfff;border-color:#19bfff}
@@ -429,3 +429,23 @@ body.kx-off #top{margin-top:26px}
 
 /* تمييز التعليق المقصود عند فتحه من إشعار */
 .kc.kfocus{outline:2px solid #2ab3ff;border-radius:14px;background:rgba(42,179,255,.14);transition:background .4s}
+
+/* التسجيل الصوتي (voice.js) */
+.kx-rec{text-align:center}
+.kx-rec h2{margin:0 0 6px}
+.kx-time{font-size:34px;font-weight:700;letter-spacing:2px;direction:ltr;margin:6px 0}
+.kx-bars{display:flex;align-items:center;justify-content:center;gap:4px;height:56px;margin:4px 0 8px}
+.kx-bars i{display:block;width:5px;height:8px;border-radius:3px;background:#2ab3ff;transition:height .08s}
+.kx-msg{font-size:13px;color:#9fd8ff;margin:6px 0 12px;line-height:1.7}
+.kx-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.kx-row .b{flex:1 1 120px;margin:0}
+.kx-prev{width:100%;margin:6px 0 10px}
+.kx-voice{display:flex;flex-direction:column;gap:6px;background:#0d2f44;border:1px solid #1d5f86;border-radius:16px;padding:10px 12px;width:100%;max-width:360px;text-align:right}
+.kx-vh{font-size:13px;color:#9fd8ff}
+.kx-voice audio{width:100%;height:40px}
+.kbub .kx-voice{background:#2c2d2f;border-color:#4a4b4d;padding:8px 10px;max-width:none}
+#voiceBox{display:flex;align-items:center;gap:8px;background:#0d2f44;border:1px solid #1d5f86;border-radius:14px;padding:8px 10px;margin:8px 0}
+#voiceBox[hidden]{display:none}
+#voiceBox audio{flex:1;min-width:0;height:36px}
+#voiceBox button{border:0;background:none;color:#ff9d9d;font-size:18px;padding:4px 8px}
+.kpill #fbm{font-size:17px;color:inherit}
