@@ -36,6 +36,7 @@
 <dialog id="dPost"><h2>إنشاء كلمة جديدة</h2>
 <label class="post-file-label" for="f">📷 اختر صورة أو فيديو من معرض الهاتف</label><input type="file" id="f" name="postMedia" accept="image/*,video/*">
 <div id="postPreview" class="media-preview" hidden></div>
+<button class="b g" id="vrec" type="button">🎙️ أو سجّل رسالة صوتية</button><div id="voiceBox" hidden></div>
 <input id="u" placeholder="أو الصق رابط صورة أو فيديو (https://…)" dir="ltr">
 <textarea id="c" rows="3" placeholder="اكتب نصاً أو وصفاً… ويمكنك إضافة #وسوم"></textarea>
 <button class="b" id="go">نشر</button><button class="b g" id="xPost">إلغاء</button>
@@ -48,7 +49,7 @@
 <dialog id="dRx"><h2>التفاعلات</h2><div id="rxb"></div><button class="b g" id="xRx">إغلاق</button></dialog>
 <dialog id="dSh"><h2>مشاركة</h2><div id="shb"></div><button class="b g" id="xSh">إغلاق</button></dialog>
 <dialog id="dSet"><h2>الإعدادات</h2><div id="sb"></div><button class="b g" id="xSet">إغلاق</button></dialog>
-<dialog id="dFb"><div class="kh"><i class="kgrab"></i><div class="kt"><button id="fbRx" type="button" aria-label="التفاعلات">♥ <span id="fbRxN">0</span></button><b>التعليقات <small id="fbCt">0 تعليق</small></b><button id="fbx" type="button" aria-label="إغلاق">✕</button></div><button id="fbSort" type="button">الأحدث ⌄</button></div><div id="fbl"></div><div id="fbr" hidden></div><div class="kcomp"><img id="fbav" alt=""><div class="kpill"><input id="fbi" list="mentionUsers" placeholder="اكتب تعليقاً…" autocomplete="off"><button id="fbs" type="button" aria-label="إرسال"><svg viewBox="0 0 24 24"><path d="M3 11.5 21 3l-8.5 18-2-7.5L3 11.5z"/></svg></button></div></div><datalist id="mentionUsers"></datalist></dialog>
+<dialog id="dFb"><div class="kh"><i class="kgrab"></i><div class="kt"><button id="fbRx" type="button" aria-label="التفاعلات">♥ <span id="fbRxN">0</span></button><b>التعليقات <small id="fbCt">0 تعليق</small></b><button id="fbx" type="button" aria-label="إغلاق">✕</button></div><button id="fbSort" type="button">الأحدث ⌄</button></div><div id="fbl"></div><div id="fbr" hidden></div><div class="kcomp"><img id="fbav" alt=""><div class="kpill"><input id="fbi" list="mentionUsers" placeholder="اكتب تعليقاً…" autocomplete="off"><button id="fbm" type="button" aria-label="تعليق صوتي">🎙️</button><button id="fbs" type="button" aria-label="إرسال"><svg viewBox="0 0 24 24"><path d="M3 11.5 21 3l-8.5 18-2-7.5L3 11.5z"/></svg></button></div></div><datalist id="mentionUsers"></datalist></dialog>
 
 <noscript><p style="padding:24px;color:#fff;background:#000">kalimat يحتاج تفعيل JavaScript.</p></noscript>
 <script src="js/loader.js"></script>
