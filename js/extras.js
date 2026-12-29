@@ -311,7 +311,46 @@
     pa.append(b);
   }
 
-  /* ============ الإبلاغ عن منشور ============ */
+  /* ============ الإبلاغ (منشورات وتعليقات) ============ */
+  window.kxReport = function (target) {
+    if (typeof ok === "function" && !ok()) return;
+    if (!target || target.pubkey === pk) return;
+    if (kxMod.hasMine(target.id)) { toast("سبق أن أبلغت عن هذا المحتوى"); return; }
+    const old = document.getElementById("kxRep"); if (old) old.remove();
+    const d = document.createElement("dialog"); d.id = "kxRep";
+    const h3 = document.createElement("h3"); h3.textContent = "🚩 الإبلاغ";
+    const hint = document.createElement("p"); hint.className = "w"; hint.textContent = "اختر السبب. سيُخفى المحتوى عنك فوراً ويراجعه المشرف.";
+    let sel = "";
+    const send = document.createElement("button"); send.className = "b"; send.textContent = "إرسال البلاغ"; send.disabled = true;
+    const cancel = document.createElement("button"); cancel.className = "b g"; cancel.textContent = "إلغاء";
+    const list = document.createElement("div");
+    kxMod.REASONS.forEach(function (r) {
+      const lb = document.createElement("label"); lb.style.cssText = "display:flex;gap:10px;align-items:center;padding:8px 0;font-size:15px";
+      const rd = document.createElement("input"); rd.type = "radio"; rd.name = "kxr"; rd.value = r[0]; rd.style.cssText = "width:auto;margin:0";
+      rd.onchange = () => { sel = r[0]; send.disabled = false; };
+      lb.append(rd, document.createTextNode(r[1])); list.append(lb);
+    });
+    const note = document.createElement("textarea"); note.rows = 3; note.maxLength = 300; note.placeholder = "تفاصيل إضافية (اختياري)";
+    note.style.cssText = "width:100%;box-sizing:border-box;margin:8px 0;padding:8px;border-radius:10px";
+    const row = document.createElement("div"); row.className = "kr-row"; row.append(send, cancel);
+    d.append(h3, hint, list, note, row);
+    document.body.append(d);
+    cancel.onclick = () => { d.close(); d.remove(); };
+    d.addEventListener("close", () => d.remove());
+    send.onclick = async () => {
+      send.disabled = true;
+      try {
+        const ev = await sign({ kind: 1984, created_at: now(), content: note.value.trim().slice(0, 300),
+          tags: [["e", target.id, sel], ["p", target.pubkey, sel], ["k", String(target.kind)], ["t", TAG]] });
+        window.publish(ev);
+        kxMod.addMine(target.id); kxMod.enforce();
+        d.close(); d.remove();
+        const pa = document.getElementById("dAct"); if (pa && pa.open) pa.close();
+        toast("شكراً، تم إرسال البلاغ وإخفاء المحتوى عنك");
+      } catch (err) { send.disabled = false; toast("تعذّر إرسال البلاغ"); }
+    };
+    d.showModal();
+  };
   const origPostMenu = window.postMenu;
   window.postMenu = function (ev) {
     const r = origPostMenu.apply(this, arguments);
@@ -320,17 +359,7 @@
       const b = document.createElement("button");
       b.className = "b dl";
       b.textContent = "🚩 إبلاغ عن المنشور";
-      b.onclick = async () => {
-        const reason = prompt("سبب الإبلاغ (مثال: محتوى مسيء، احتيال، انتحال هوية):");
-        if (!reason || !reason.trim()) return;
-        try {
-          const e = await sign({ kind: 1984, created_at: now(), content: reason.trim().slice(0, 300), tags: [["p", ev.pubkey], ["e", ev.id, "other"], ["t", TAG]] });
-          window.publish(e);
-          document.querySelectorAll('.card[data-id="' + ev.id + '"]').forEach((c) => c.remove());
-          document.getElementById("dAct").close();
-          toast("شكراً، تم إرسال البلاغ");
-        } catch (err) { toast("تعذّر إرسال البلاغ"); }
-      };
+      b.onclick = () => { const pa = document.getElementById("dAct"); if (pa && pa.open) pa.close(); window.kxReport(ev); };
       box.append(b);
     }
     return r;
@@ -472,6 +501,7 @@
     if (!c || (c.ts || 0) <= (cfg.ts || 0)) return;
     cfg = c;
     if (Array.isArray(c.broadcast)) { window.kxBroadcast = cleanBc(c.broadcast); try { localStorage.setItem("kx-bc", JSON.stringify(window.kxBroadcast)); } catch (e) {} }
+    if (window.kxMod) kxMod.applyLists(c);
     (c.relays || []).slice(0, 8).forEach((u) => {
       if (/^wss:\/\//.test(u) && !RELAYS.includes(u)) { RELAYS.push(u); window.open1(u); }
     });
@@ -485,7 +515,7 @@
   async function publishCfg(patch) {
     if (!sk) return toast("ادخل بمفتاحك الخاص لتنشر");
     const next = Object.assign({}, cfg, patch);
-    const data = { relays: next.relays || [], stun: next.stun || [], turn: next.turn || [], announcement: next.announcement || "", blockedDomains: next.blockedDomains || [], broadcast: Array.isArray(next.broadcast) ? next.broadcast : undefined };
+    const data = { relays: next.relays || [], stun: next.stun || [], turn: next.turn || [], announcement: next.announcement || "", blockedDomains: next.blockedDomains || [], broadcast: Array.isArray(next.broadcast) ? next.broadcast : undefined, hidden: Array.isArray(next.hidden) ? next.hidden : undefined, banned: Array.isArray(next.banned) ? next.banned : undefined };
     try {
       const ev = await sign({ kind: 30078, created_at: now(), content: JSON.stringify(data), tags: [["d", CFG_D], ["t", TAG]] });
       window.publish(ev);
@@ -600,6 +630,7 @@
     const domTa = area((cfg.blockedDomains || []).join("\n"), 4, "example-bad.com\nphishing-site.net");
     const annTa = area(cfg.announcement || "", 3, "اكتب إعلاناً يظهر للجميع، واتركه فارغاً لإخفائه");
     const repBox = document.createElement("div");
+    const modBox = document.createElement("div"); renderMod(modBox);
     const testOut = document.createElement("p"); testOut.style.cssText = "white-space:pre-wrap;direction:rtl;font-size:13px";
 
     d.append(
@@ -635,7 +666,8 @@
       btn("نشر قائمة الحظر للجميع", () => publishCfg({ blockedDomains: lines(domTa.value).slice(0, 500) })),
       h("الإعلان العام"), annTa,
       btn("نشر الإعلان للجميع", () => publishCfg({ announcement: annTa.value.trim() })),
-      h("البلاغات"), repBox,
+      h("المحتوى المحجوب للجميع"), modBox,
+      h("البلاغات (مجمّعة حسب المحتوى)"), repBox,
       btn("تحديث البلاغات", () => loadReports(repBox), "b g"),
       h("الأمان"),
       btn("تغيير الرمز السري", () => {
@@ -650,24 +682,96 @@
     loadReports(repBox);
   }
 
-  function loadReports(box) {
+  const P = (t, cls) => { const p = document.createElement("p"); p.className = cls || "w"; p.textContent = t; return p; };
+  const dismissed = () => { try { return new Set(JSON.parse(localStorage.getItem("kx-rep-dis") || "[]")); } catch (e) { return new Set(); } };
+  const atLimit = (list) => { if ((list || []).length >= kxMod.MAX) { toast("بلغت الحد الأقصى (" + kxMod.MAX + "). ألغِ بعضها أولاً"); return true; } return false; };
+  let modBoxEl = null;
+
+  function renderMod(box) {
+    modBoxEl = box;
     box.replaceChildren();
-    const seen = new Set();
-    const note = document.createElement("p");
-    note.className = "w";
-    note.textContent = "جارٍ تحميل البلاغات…";
-    box.append(note);
-    sub("kx-rep" + Date.now(), [{ kinds: [1984], "#t": [TAG], limit: 200 }], (e) => {
-      if (seen.has(e.id)) return;
-      seen.add(e.id);
-      note.remove();
-      const reported = (e.tags.find((t) => t[0] === "e") || [])[1] || "";
-      const item = document.createElement("div");
-      item.className = "cm";
-      item.textContent = "المُبلِّغ: " + nmOf(e.pubkey) + " · المنشور: " + reported.slice(0, 12) + "… · السبب: " + (e.content || "—");
-      box.prepend(item);
-    });
-    setTimeout(() => { if (!seen.size) note.textContent = "لا توجد بلاغات حتى الآن."; }, 4000);
+    const hid = cfg.hidden || [], ban = cfg.banned || [];
+    box.append(P("منشورات مخفية للجميع: " + hid.length + " · حسابات محظورة للجميع: " + ban.length + " (الحد " + kxMod.MAX + " لكل قائمة)"));
+    const row = (label, undo) => {
+      const r = document.createElement("div"); r.className = "kmod-row";
+      const t = document.createElement("span"); t.textContent = label;
+      const b = document.createElement("button"); b.className = "b g"; b.textContent = "إلغاء";
+      b.onclick = async () => { b.disabled = true; await undo(); renderMod(box); };
+      r.append(t, b); box.append(r);
+    };
+    ban.forEach((x) => row("🚫 " + nmOf(x) + " (" + x.slice(0, 8) + "…)", () => publishCfg({ banned: ban.filter((y) => y !== x) })));
+    hid.forEach((x) => row("🙈 " + x.slice(0, 14) + "…", () => publishCfg({ hidden: hid.filter((y) => y !== x) })));
+  }
+
+  function loadReports(box) {
+    box.replaceChildren(P("جارٍ تحميل البلاغات…"));
+    const evs = new Map(), previews = new Map(), asked = new Set();
+    let timer = 0;
+    const schedule = () => { if (!timer) timer = setTimeout(render, 350); };
+    const fetchPreview = (id) => {
+      if (asked.has(id)) return; asked.add(id);
+      sub("kx-rp" + id.slice(0, 10), [{ ids: [id] }], (ev) => {
+        if (ev && ev.id === id) { previews.set(id, ev); if (typeof wantProfile === "function") wantProfile(ev.pubkey); schedule(); }
+      });
+    };
+    function card(x) {
+      const pv = x.id ? previews.get(x.id) : null, author = (pv && pv.pubkey) || x.author;
+      const c = document.createElement("div"); c.className = "kmod-card";
+      const hd = document.createElement("div"); hd.className = "kmh";
+      hd.textContent = "🚩 " + x.reporters.size + " مُبلِّغ · " + Object.keys(x.reasons).map((k) => kxMod.reasonLabel(k) + " ×" + x.reasons[k]).join("، ");
+      c.append(hd);
+      if (x.id) {
+        const pr = document.createElement("div"); pr.className = "kmp";
+        if (pv) {
+          let mm = null; try { mm = media(pv); } catch (e) {}
+          if (mm && mm[0] && mm[1] === "i" && /^https:\/\//.test(mm[0])) { const im = document.createElement("img"); im.src = mm[0]; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; pr.append(im); }
+          const tx = document.createElement("div");
+          const kind = mm && mm[0] ? (mm[1] === "i" ? "🖼️ صورة" : "🎬 فيديو") : (window.kxVoice && kxVoice.audioOf(pv) ? "🎙️ صوت" : "📝 نص");
+          tx.textContent = nmOf(pv.pubkey) + " · " + kind + (pv.content ? " — " + pv.content.replace(/https?:\/\/\S+/g, "").trim().slice(0, 140) : "");
+          pr.append(tx);
+        } else { pr.textContent = "جارٍ جلب المحتوى… (قد لا يتوفر إن حُذف)"; }
+        c.append(pr);
+      } else { c.append(P("بلاغ عن حساب: " + nmOf(x.author), "kmn")); }
+      x.notes.slice(0, 2).forEach((n) => c.append(P("«" + n + "»", "kmn")));
+      const bar = document.createElement("div"); bar.className = "kmb";
+      const mk = (t, fn, cls) => { const b = document.createElement("button"); b.className = cls || "b"; b.textContent = t; b.onclick = fn; bar.append(b); };
+      if (pv) mk("فتح المحتوى", () => { const a = document.getElementById("kxAdm"); if (a) a.close(); showEv(pv, null); }, "b g");
+      if (x.id) {
+        const isH = (cfg.hidden || []).includes(x.id);
+        mk(isH ? "إلغاء الإخفاء" : "إخفاء للجميع", async () => {
+          if (!isH && atLimit(cfg.hidden)) return;
+          await publishCfg({ hidden: isH ? (cfg.hidden || []).filter((y) => y !== x.id) : (cfg.hidden || []).concat(x.id) });
+          if (modBoxEl) renderMod(modBoxEl); render();
+        });
+      }
+      if (author) {
+        const isB = (cfg.banned || []).includes(author);
+        mk(isB ? "إلغاء حظر الكاتب" : "حظر الكاتب للجميع", async () => {
+          if (!isB && atLimit(cfg.banned)) return;
+          if (!isB && !confirm("حظر هذا الحساب لجميع مستخدمي كلمات؟")) return;
+          await publishCfg({ banned: isB ? (cfg.banned || []).filter((y) => y !== author) : (cfg.banned || []).concat(author) });
+          if (modBoxEl) renderMod(modBoxEl); render();
+        }, "b dl");
+      }
+      mk("تجاهل", () => {
+        const s = dismissed(); s.add(x.key);
+        try { localStorage.setItem("kx-rep-dis", JSON.stringify(Array.from(s).slice(-500))); } catch (e) {}
+        render();
+      }, "b g");
+      c.append(bar);
+      return c;
+    }
+    function render() {
+      timer = 0;
+      const dis = dismissed();
+      const groups = kxMod.groupReports(Array.from(evs.values())).filter((x) => !dis.has(x.key));
+      box.replaceChildren();
+      if (!groups.length) { box.append(P("لا توجد بلاغات مفتوحة.")); return; }
+      groups.slice(0, 30).forEach((x) => { box.append(card(x)); if (x.id) fetchPreview(x.id); });
+      if (groups.length > 30) box.append(P("يظهر أكثر 30 محتوى إبلاغاً من أصل " + groups.length + "."));
+    }
+    sub("kx-rep", [{ kinds: [1984], "#t": [TAG], limit: 300 }], (e) => { if (e && e.kind === 1984 && !evs.has(e.id)) { evs.set(e.id, e); schedule(); } });
+    setTimeout(() => { if (!evs.size) box.replaceChildren(P("لا توجد بلاغات حتى الآن.")); }, 4000);
   }
 
   /* ============ التهيئة ============ */

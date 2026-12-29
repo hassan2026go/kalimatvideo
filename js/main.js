@@ -188,9 +188,9 @@ function media(ev){
   return [null,"t"];
 }
 function addCard(ev,rp){
-  if(ev.kind==6||ev.kind==16){try{const o=JSON.parse(ev.content);if(o&&o.id&&NT.verifyEvent(o)&&!blocked.has(ev.pubkey)){addCard(o,ev);if(window.kxCache&&!ev.__cached)window.kxCache.put(ev)}}catch{}return}
-  if(blocked.has(ev.pubkey))return;
-  if(seen.has(ev.id))return;
+  if(ev.kind==6||ev.kind==16){try{const o=JSON.parse(ev.content);if(o&&o.id&&NT.verifyEvent(o)&&!isBlocked(ev.pubkey)&&!(window.kxMod&&kxMod.blockedEvent(o))){addCard(o,ev);if(window.kxCache&&!ev.__cached)window.kxCache.put(ev)}}catch{}return}
+  if(isBlocked(ev.pubkey)||(window.kxMod&&kxMod.blockedEvent(ev)))return;
+if(seen.has(ev.id))return;
   if(!ev.tags.some(t=>t[0]=="t"&&t[1]==TAG))return;
   if(isDel(ev.id,ev.pubkey))return;
   if(curTag&&!ev.tags.some(t=>t[0]=="t"&&t[1]==curTag))return;
@@ -236,6 +236,13 @@ function addCard(ev,rp){
   const card=el("section",{className:"card"},m,
     el("div",{className:"side"},el("div",{className:"avw"},el("img",{className:"av",alt:"",src:LOGO,onclick:()=>openProf(ev.pubkey)}),fb),like,com,share,save,mb),
     el("div",{className:"info"},el("b",{className:"nm",textContent:"@"+NT.nip19.npubEncode(ev.pubkey).slice(5,13),onclick:()=>openProf(ev.pubkey)}),el("small",{className:"dt",textContent:fdate(ev.created_at)}),...(rl?[rl]:[]),capEl(T=="t"?"":(cap||ev.tags.find(t=>t[0]=="title")?.[1]||""))));
+  {const cwt=ev.tags.find(t=>t[0]==="content-warning");
+   if(cwt){
+     const ov=el("div",{className:"cw"},el("b",{textContent:"⚠️ محتوى حساس"}),el("small",{textContent:(cwt[1]&&cwt[1]!=="محتوى حساس")?cwt[1]:"قد لا يناسب بعض المشاهدين"}),el("button",{type:"button",className:"b",textContent:"عرض المحتوى"}));
+     const mp=(m&&typeof m.play==="function")?m.play.bind(m):null;if(mp)m.play=()=>Promise.resolve();
+     ov.lastChild.onclick=e=>{e.stopPropagation();ov.remove();if(mp)m.play=mp};
+     card.append(ov);
+   }}
   if(T==="v"){
     const play=el("button",{type:"button",ariaLabel:"تشغيل الفيديو",textContent:"▶"});
     const sound=el("button",{type:"button",ariaLabel:"كتم الصوت",textContent:"🔇"});
@@ -375,7 +382,7 @@ function openPeopleList(p,mode){
   const box=el("div",{className:"people-list"});
   const found=new Set();
   const renderPerson=q=>{
-    if(!q||found.has(q)||blocked.has(q))return;
+    if(!q||found.has(q)||isBlocked(q))return;
     found.add(q);wantProfile(q);
     const d=profiles[q]||{};
     const avatar=el("img",{className:"people-avatar",alt:"",src:okp(d.picture)?d.picture:LOGO});
@@ -589,6 +596,7 @@ function setVoiceDraft(r){
   box.append(el("span",{textContent:"🎙️ "+kxVoice.fmt(r.duration)}),a,el("button",{type:"button",textContent:"✕",ariaLabel:"حذف التسجيل",onclick:()=>setVoiceDraft(null)}));
   $("#f").value="";$("#postPreview").replaceChildren();$("#postPreview").hidden=true;$("#u").value="";
 }
+$("#dPost").addEventListener("close",()=>{$("#cw").checked=false});
 $("#vrec").onclick=async()=>{
   const r=await kxVoice.record({max:300,title:"تسجيل صوتي",sendLabel:"استخدام التسجيل"});
   if(r)setVoiceDraft(r);
@@ -603,7 +611,7 @@ $("#go").onclick=async()=>{
       if(window.kxLinks){const bad=kxLinks.urls(c0).map(x=>({x,r:kxLinks.check(x)})).find(o=>!o.r.ok);if(bad){st.textContent="يحوي نصك رابطاً مرفوضاً: "+bad.r.reason;return}}
       const hs0=[...new Set(["kalimat",...(c0.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>x.slice(1).toLowerCase())])].filter(h=>h!==TAG);
       const HA0=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
-      const ev0=await sign({kind:1,created_at:now(),content:(c0?c0+"\n":"")+up.url,tags:[["t",TAG],["client","kalimat",...(HA0?[HA0,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],["alt","رسالة صوتية"],up.imeta,...tagsForMentions(c0),...hs0.map(h=>["t",h])]});
+      const ev0=await sign({kind:1,created_at:now(),content:(c0?c0+"\n":"")+up.url,tags:[["t",TAG],["client","kalimat",...(HA0?[HA0,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],["alt","رسالة صوتية"],up.imeta,...($("#cw").checked?[["content-warning","محتوى حساس"]]:[]),...tagsForMentions(c0),...hs0.map(h=>["t",h])]});
       publish(ev0);addCard(ev0);setVoiceDraft(null);
       st.textContent="تم نشر الرسالة الصوتية";$("#dPost").close();$("#c").value="";
       return;
@@ -628,6 +636,7 @@ $("#go").onclick=async()=>{
     const hs=[...new Set(["kalimat",...(c.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>x.slice(1).toLowerCase())])].filter(h=>h!==TAG);
     const HA=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
     const tags=[["t",TAG],["client","kalimat",...(HA?[HA,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],...tagsForMentions(c),...hs.map(h=>["t",h])];
+      if($("#cw")&&$("#cw").checked)tags.push(["content-warning","محتوى حساس"]);
     let t={kind:1,created_at:now(),content:c2,tags};
     if(u){const M=f?lastMeta:{};const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):(window.__probeMime||mime(u));window.__probeMime=null;t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(M.x?["x "+M.x,"size "+M.size]:[]),...(M.dim?["dim "+M.dim]:[]),...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...(M.duration?[["duration",String(Math.round(M.duration))]]:[]),["published_at",String(now())],...tags]}}
     const ev=await sign(t);publish(ev);addCard(ev);
@@ -772,7 +781,7 @@ function startNotes(){
     ...fx({kinds:[7,1,1111],"#p":[pk],since:now()-14*86400,limit:300}),
     {kinds:[3],"#p":[pk],since:now()-14*86400,limit:100}
   ],e=>{
-    if(e.pubkey==pk||blocked.has(e.pubkey)||notes.some(n=>n.id==e.id))return;
+    if(e.pubkey==pk||isBlocked(e.pubkey)||notes.some(n=>n.id==e.id))return;
     if(e.kind!=3&&!okA(e))return;
     if(e.kind==1&&!e.tags.some(t=>t[0]==="e"))return;
     notes.push(e);wantProfile(e.pubkey);updateNoteDot();devNotify(e);
@@ -905,7 +914,7 @@ function openProf(p){
   sub("fl",[{kinds:[3],"#p":[p],"#t":[TAG],limit:500}],e=>{fs.add(e.pubkey);sf.textContent=fs.size});
   if(!me)sub("fg",[{kinds:[3],authors:[p],"#t":[TAG],limit:1}],e=>{sg.textContent=e.tags.filter(t=>t[0]=="p").length});
   sub("pp",[{kinds:[1,20,21,22],authors:[p],"#t":[TAG],limit:60}],e=>{
-    if(ps.has(e.id)||isDel(e.id,e.pubkey)||blocked.has(e.pubkey)||(hidd.get(e.id)&&hidd.get(e.id).on&&e.pubkey!=pk)||(e.kind==1&&e.tags.some(t=>t[0]=="e")))return;ps.add(e.id);sp.textContent=ps.size;
+    if(ps.has(e.id)||isDel(e.id,e.pubkey)||isBlocked(e.pubkey)||(window.kxMod&&kxMod.blockedEvent(e))||(hidd.get(e.id)&&hidd.get(e.id).on&&e.pubkey!=pk)||(e.kind==1&&e.tags.some(t=>t[0]=="e")))return;ps.add(e.id);sp.textContent=ps.size;
     const [u,ty]=media(e);
     g.append(u&&ty=="i"&&/^https:/.test(u)?el("img",{src:u,loading:"lazy",alt:""}):el("div",{textContent:u?"▶":e.content.slice(0,40)}));
   });
@@ -1030,7 +1039,7 @@ function openCom(ev,focusId){
     try{const d=await sign({kind:5,created_at:now(),content:"",tags:[["e",c.id],["k",String(c.kind||1)],["t",TAG]]});publish(d);markDel(c.id,pk);render()}
     catch{toast("تعذّر حذف التعليق")}
   };
-  const live=r=>!isDel(r.id,r.pubkey)&&!blocked.has(r.pubkey);
+  const live=r=>!isDel(r.id,r.pubkey)&&!isBlocked(r.pubkey)&&!(window.kxMod&&kxMod.blockedEvent(r));
   const kids=id=>[...cms.values()].filter(r=>parent(r)===id&&live(r)).sort((a,b)=>a.created_at-b.created_at);
   const countAll=id=>kids(id).reduce((n,r)=>n+1+countAll(r.id),0);
   const goProf=q=>{D.close();openProf(q)};
@@ -1042,7 +1051,7 @@ function openCom(ev,focusId){
     const meta=el("div",{className:"kfm"},el("span",{textContent:ago(c.created_at)}),
       el("button",{type:"button",className:s.has(pk)?"on":"",textContent:"أعجبني",onclick:()=>likeC(c)}),
       el("button",{type:"button",textContent:"رد",onclick:()=>{setRt(c);open.add(rootOf(c).id);render();inp.focus()}}),
-      ...(c.pubkey===pk?[el("button",{type:"button",textContent:"حذف",onclick:()=>delC(c)})]:[]));
+      ...(c.pubkey===pk?[el("button",{type:"button",textContent:"حذف",onclick:()=>delC(c)})]:[el("button",{type:"button",textContent:"إبلاغ",onclick:()=>window.kxReport&&kxReport(c)})]));
     const row=el("div",{className:"kc"+(d?" kcr":"")+(s.size?" hr":"")},el("img",{className:"kav",alt:"",src:av(c.pubkey),onclick:()=>goProf(c.pubkey)}),el("div",{className:"kcb"},bub,meta));
     row.dataset.cid=c.id;return row;
   }
@@ -1221,6 +1230,7 @@ function openShare(ev){
     btn("🔗 رابط ويب لمن لا يستعمل نوستر (njump.me)",()=>copy("https://njump.me/"+nev(),"تم نسخ الرابط"),true));
   $("#dSh").showModal();
 }
+function isBlocked(p){return blocked.has(p)||!!(window.kxMod&&kxMod.isBannedPk(p))}
 function setHid(id,p,on){
   document.querySelectorAll(`.card[data-id="${id}"]`).forEach(c=>{if(c.dataset.pk==p){if(on)c.dataset.hid="1";else delete c.dataset.hid}});applyTab();
 }
