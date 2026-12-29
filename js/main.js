@@ -175,6 +175,7 @@ function load(v){
   else v.src=u;
 }
 function media(ev){
+  if(window.kxVoice&&kxVoice.audioOf(ev))return [null,"t"];
   for(const t of ev.tags){
     if(t[0]=="imeta"){
       const u=(t.find(x=>x.startsWith("url "))||"").slice(4),m=(t.find(x=>x.startsWith("m "))||"").slice(2);
@@ -210,7 +211,8 @@ function addCard(ev,rp){
   else{
     m=el("div",{className:"tx"});
     const box=el("div",{className:"txb"},el("span",{textContent:cap}));
-    if(window.kxLinks){const L=[...new Set(kxLinks.urls(ev.content))].slice(0,4);if(L.length){const w=el("div",{className:"lks"});let ne=0;L.forEach(x=>{const cd=ne<2&&window.kxEmbeds?kxEmbeds.card(x):null;if(cd)ne++;w.append(cd||kxLinks.chip(x))});box.append(w)}}
+    const va=window.kxVoice&&kxVoice.audioOf(ev);if(va)box.append(kxVoice.player(va.url,va.dur));
+    if(window.kxLinks){const L=[...new Set(kxLinks.urls(ev.content))].filter(x=>!(va&&x===va.url)).slice(0,4);if(L.length){const w=el("div",{className:"lks"});let ne=0;L.forEach(x=>{const cd=ne<2&&window.kxEmbeds?kxEmbeds.card(x):null;if(cd)ne++;w.append(cd||kxLinks.chip(x))});box.append(w)}}
     m.append(box);
   }
   const like=el("button",{className:"ib lk",ariaLabel:"إعجاب بالمنشور"},el("span",{className:"ic",textContent:"♡"}),el("small",{className:"lc",textContent:"0"}));
@@ -506,7 +508,7 @@ async function upload(file){
   if(!selectedMediaBytes)throw new Error(selectedMediaError||"تعذرت قراءة الملف؛ أعد اختياره من المعرض ثم انتظر المعاينة");
   const ext=(file.name.split(".").pop()||"").toLowerCase();
   const guessedType=file.type||({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",avif:"image/avif",bmp:"image/bmp",mp4:"video/mp4",m4v:"video/mp4",mov:"video/quicktime",webm:"video/webm",ogv:"video/ogg",m3u8:"application/x-mpegURL"}[ext]||"");
-  if(!/^image\//.test(guessedType)&&!/^video\//.test(guessedType)&&guessedType!="application/x-mpegURL")throw new Error("تعذّر تحديد نوع الملف؛ اختر صورة أو فيديو بصيغة معروفة");
+  if(!/^image\//.test(guessedType)&&!/^video\//.test(guessedType)&&!/^audio\//.test(guessedType)&&guessedType!="application/x-mpegURL")throw new Error("تعذّر تحديد نوع الملف؛ اختر صورة أو فيديو بصيغة معروفة");
   if(file.size>200*1024*1024)throw new Error("حجم الملف أكبر من 200 ميغابايت");
   if(!crypto.subtle)throw new Error("المتصفح لا يدعم التحقق الآمن المطلوب لرفع الملفات؛ افتح المنصة في Chrome");
   let bytes=selectedMediaBytes,outType=guessedType;
@@ -570,9 +572,42 @@ $("#f").addEventListener("change",async()=>{
   $("#st").textContent=selectedMediaBytes?"تم تجهيز الملف. يمكنك نشره الآن.":selectedMediaError;
 });
 $("#u").addEventListener("input",()=>{if($("#f").files.length){$("#f").value="";$("#postPreview").replaceChildren();$("#postPreview").hidden=true}});
+/* ---------- رسائل صوتية ---------- */
+let voiceDraft=null;
+async function uploadVoice(r){
+  const f=new File([r.blob],"voice."+r.ext,{type:r.mime});
+  await snapshotSelectedFile(f);
+  const url=await upload(f);
+  const imeta=["imeta","url "+url,"m "+r.mime,...(lastMeta.x?["x "+lastMeta.x,"size "+lastMeta.size]:[]),"duration "+Math.round(r.duration),...lastFallbacks.map(x=>"fallback "+x)];
+  selectedMediaBytes=null;selectedMediaFile=null;
+  return {url,imeta};
+}
+function setVoiceDraft(r){
+  voiceDraft=r;const box=$("#voiceBox");box.replaceChildren();box.hidden=!r;
+  if(!r)return;
+  const a=el("audio",{controls:true,preload:"metadata"});a.src=URL.createObjectURL(r.blob);
+  box.append(el("span",{textContent:"🎙️ "+kxVoice.fmt(r.duration)}),a,el("button",{type:"button",textContent:"✕",ariaLabel:"حذف التسجيل",onclick:()=>setVoiceDraft(null)}));
+  $("#f").value="";$("#postPreview").replaceChildren();$("#postPreview").hidden=true;$("#u").value="";
+}
+$("#vrec").onclick=async()=>{
+  const r=await kxVoice.record({max:300,title:"تسجيل صوتي",sendLabel:"استخدام التسجيل"});
+  if(r)setVoiceDraft(r);
+};
 $("#go").onclick=async()=>{
   const st=$("#st");
   try{
+    if(voiceDraft){
+      const r=voiceDraft,c0=$("#c").value.trim();
+      st.textContent="جارٍ رفع التسجيل الصوتي…";onUploadProgress=p=>{st.textContent="جارٍ رفع التسجيل… "+p+"%"};
+      let up;try{up=await uploadVoice(r)}finally{onUploadProgress=null}
+      if(window.kxLinks){const bad=kxLinks.urls(c0).map(x=>({x,r:kxLinks.check(x)})).find(o=>!o.r.ok);if(bad){st.textContent="يحوي نصك رابطاً مرفوضاً: "+bad.r.reason;return}}
+      const hs0=[...new Set(["kalimat",...(c0.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>x.slice(1).toLowerCase())])].filter(h=>h!==TAG);
+      const HA0=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
+      const ev0=await sign({kind:1,created_at:now(),content:(c0?c0+"\n":"")+up.url,tags:[["t",TAG],["client","kalimat",...(HA0?[HA0,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],["alt","رسالة صوتية"],up.imeta,...tagsForMentions(c0),...hs0.map(h=>["t",h])]});
+      publish(ev0);addCard(ev0);setVoiceDraft(null);
+      st.textContent="تم نشر الرسالة الصوتية";$("#dPost").close();$("#c").value="";
+      return;
+    }
     let u=$("#u").value.trim();const f=$("#f").files&&$("#f").files[0],c=$("#c").value.trim();
     if(f){st.textContent="جارٍ تجهيز الملف…";onUploadProgress=p=>{st.textContent="جارٍ رفع الملف… "+p+"%"};try{u=await upload(f)}finally{onUploadProgress=null}}
     if(!u&&!c){st.textContent="اكتب نصاً أو أرفق صورة أو فيديو";return}
@@ -1001,6 +1036,7 @@ function openCom(ev,focusId){
   const goProf=q=>{D.close();openProf(q)};
   function item(c,d){
     const s=lk.get(c.id)||new Set(),body=el("p");highlightMentions(body,c.content);
+    {const va=window.kxVoice&&kxVoice.audioOf(c);if(va)body.replaceChildren(kxVoice.player(va.url,va.dur))}
     const bub=el("div",{className:"kbub"},el("b",{className:"kfn",textContent:nmOf(c.pubkey),onclick:()=>goProf(c.pubkey)}),body);
     if(s.size)bub.append(el("span",{className:"krc",textContent:"♥ "+s.size}));
     const meta=el("div",{className:"kfm"},el("span",{textContent:ago(c.created_at)}),
@@ -1066,8 +1102,8 @@ function openCom(ev,focusId){
     }
   });
   refreshCommentLikes();setTimeout(render,1800);setTimeout(render,3800);
-  const submit=async()=>{
-    if(!ok())return;const c=inp.value.trim();if(!c)return;
+  const submit=async(voice)=>{
+    if(!ok())return;const c=voice?voice.content:inp.value.trim();if(!c)return;
     const wasReply=!!rt;
     const nip22=ev.kind!==1;   /* الصور والفيديو: تعليق NIP-22 (kind 1111) كما يفعل Amethyst */
     let tags;
@@ -1081,15 +1117,25 @@ function openCom(ev,focusId){
       if(rt)tags.push(["e",rt.id,"","reply"],["p",rt.pubkey]);
       tags.push(["p",ev.pubkey],...tagsForMentions(c,[ev.pubkey,rt&&rt.pubkey].filter(Boolean)),["t",TAG]);
     }
+    if(voice)tags.push(voice.imeta);
     try{
       const r=await sign({kind:nip22?1111:1,created_at:now(),content:c,tags});
-      publish(r);cms.set(r.id,r);bump(ev.id,"c",r.id);inp.value="";send.disabled=true;
+      publish(r);cms.set(r.id,r);bump(ev.id,"c",r.id);if(!voice){inp.value="";send.disabled=true}
       if(rt)open.add(rootOf(rt).id);setRt(null);render();
       toast(wasReply?"تم إرسال الرد":"تم نشر التعليق");
     }catch(e){toast("تعذّر إرسال التعليق؛ تحقق من تسجيل الدخول والاتصال")}
   };
-  send.onclick=submit;inp.oninput=()=>{send.disabled=!inp.value.trim()};
+  send.onclick=()=>submit();inp.oninput=()=>{send.disabled=!inp.value.trim()};
   inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();submit()}};
+  const mic=$("#fbm");
+  if(mic)mic.onclick=async()=>{
+    if(!ok())return;
+    const r=await kxVoice.record({max:120,title:rt?"رد صوتي":"تعليق صوتي",sendLabel:"إرسال"});
+    if(!r)return;
+    toast("جارٍ رفع التسجيل الصوتي…");
+    try{const up=await uploadVoice(r);await submit({content:up.url,imeta:up.imeta})}
+    catch(e){toast((e&&e.message)||"تعذّر رفع التسجيل الصوتي")}
+  };
 }
 sub("del",[{kinds:[5],"#t":[TAG],limit:300}],e=>{
   e.tags.filter(t=>t[0]=="e").forEach(t=>{
