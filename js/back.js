@@ -30,7 +30,11 @@
 
   window.addEventListener("popstate", function () {
     var open = stack.filter(function (d) { return d.isConnected && d.open; });
-    if (open.length) { open[open.length - 1].close(); ensureTop(); return; }
+    if (open.length) {
+      var topD = open[open.length - 1];
+      if (topD.id === "msgr" && window.kxChat && window.kxChat.back && window.kxChat.back()) { ensureTop(); return; }   // داخل الرسائل: ارجع خطوة
+      topD.close(); ensureTop(); return;
+    }
     var pg = document.getElementById("pg");
     if (pg && !pg.hidden && typeof closePage === "function") { closePage(); ensureTop(); return; }
     var now = Date.now();

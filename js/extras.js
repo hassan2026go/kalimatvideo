@@ -114,10 +114,10 @@
     if (m.t === "offer") return onOffer(from, m);
     if (!C || m.c !== C.id || from !== C.peer) return;
     if (m.t === "answer" && C.role === "caller") {
-      clearTimeout(C.timer);
+      clearTimeout(C.timer); ringStop();
       await C.pc.setRemoteDescription({ type: "answer", sdp: m.s });
-    } else if (m.t === "busy") { toast("الطرف الآخر مشغول"); endCall(false); }
-    else if (m.t === "end") { toast("أُنهيت المكالمة"); endCall(false); }
+    } else if (m.t === "busy") { C.busy = true; toast("الطرف الآخر مشغول"); endCall(false); }
+    else if (m.t === "end") { C.remoteEnded = true; toast("أُنهيت المكالمة"); endCall(false); }
   }
 
   function newPc() {
@@ -125,8 +125,8 @@
     pc.ontrack = (e) => { $q("#kRemote").srcObject = e.streams[0]; };
     pc.onconnectionstatechange = () => {
       if (!C || C.pc !== pc) return;
-      if (pc.connectionState === "connected") { C.connected = true; setStatus("متصل"); describeRoute(pc); }
-      if (pc.connectionState === "failed") { toast("تعذّر الاتصال المباشر بين الطرفين"); endCall(true); }
+      if (pc.connectionState === "connected") { C.connected = true; C.t0 = Date.now(); ringStop(); startTimer(); describeRoute(pc); }
+      if (pc.connectionState === "failed") { C.failed = true; toast("تعذّر الاتصال المباشر بين الطرفين"); endCall(true); }
     };
     return pc;
   }
@@ -139,7 +139,7 @@
       st.forEach((r) => { if (r.type === "candidate-pair" && (r.selected || (r.nominated && r.state === "succeeded"))) pair = r; });
       const lc = pair && locals[pair.localCandidateId];
       if (!lc || !C || C.pc !== pc) return;
-      setStatus(lc.candidateType === "relay" ? "متصل (عبر خادم وسيط TURN)" : "متصل (مباشر)");
+      if (C && C.pc === pc) C.route = lc.candidateType === "relay" ? "TURN" : "مباشر";
     } catch (e) {}
   }
   /* اختبار خوادم الاتصال: يجمع المرشحين ويخبرك هل STUN وTURN يعملان بالبيانات المدخلة */
@@ -169,45 +169,85 @@
       setTimeout(res, 5000);
     });
   }
-  const getMedia = () => navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 640 } } });
+  let facing = "user";
+  const getMedia = (video) => navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true },
+    video: video ? { facingMode: "user", width: { ideal: 640 } } : false
+  });
+  const topOn = (b) => { b.classList.add("on"); try { if (b.showPopover && !b.matches(":popover-open")) b.showPopover(); } catch (e) {} };
+  const topOff = (b) => { b.classList.remove("on"); try { if (b.hidePopover && b.matches(":popover-open")) b.hidePopover(); } catch (e) {} };
+  const mmss = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const avOf = (p) => { const d = (typeof profiles !== "undefined" && profiles[p]) || {}; return (typeof okp === "function" && okp(d.picture)) ? d.picture : LOGO; };
 
-  async function startCall(peer) {
+  /* نغمة الرنين والاهتزاز (قد يمنعها المتصفح قبل أول تفاعل) */
+  let ringCtx = null, ringIv = 0;
+  function ringStop() {
+    clearInterval(ringIv); ringIv = 0;
+    if (ringCtx) { try { ringCtx.close(); } catch (e) {} ringCtx = null; }
+    try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+  }
+  function ringStart(kind) {
+    ringStop();
+    try { ringCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    const beep = () => {
+      try {
+        const o = ringCtx.createOscillator(), g = ringCtx.createGain();
+        o.type = "sine"; o.frequency.value = kind === "in" ? 523 : 425; g.gain.value = 0.07;
+        o.connect(g); g.connect(ringCtx.destination); o.start(); o.stop(ringCtx.currentTime + 0.35);
+        if (kind === "in" && navigator.vibrate) navigator.vibrate([300, 150, 300]);
+      } catch (e) {}
+    };
+    beep(); ringIv = setInterval(beep, kind === "in" ? 1800 : 3000);
+  }
+
+  let tickIv = 0;
+  function startTimer() {
+    clearInterval(tickIv);
+    const f = () => { if (C && C.t0) setStatus(mmss((Date.now() - C.t0) / 1000)); };
+    f(); tickIv = setInterval(f, 1000);
+  }
+
+  async function startCall(peer, video) {
+    video = video !== false;
     if (!sk) return toast("المكالمات تتطلب تسجيل الدخول بمفتاح خاص");
     if (C) return toast("لديك مكالمة جارية");
     let stream;
-    try { stream = await getMedia(); } catch { return toast("امنح إذن الكاميرا والميكروفون للمتصفح"); }
-    C = { id: rid(), peer, role: "caller", stream };
+    try { stream = await getMedia(video); } catch { return toast("امنح المتصفح إذن " + (video ? "الكاميرا والميكروفون" : "الميكروفون")); }
+    C = { id: rid(), peer, role: "caller", stream, video };
     C.pc = newPc();
     stream.getTracks().forEach((t) => C.pc.addTrack(t, stream));
     showCallUI("جارٍ الاتصال…");
+    ringStart("out");
     try {
       await C.pc.setLocalDescription(await C.pc.createOffer());
       await waitIce(C.pc);
-      sendSig(peer, { c: C.id, t: "offer", s: C.pc.localDescription.sdp });
+      sendSig(peer, { c: C.id, t: "offer", s: C.pc.localDescription.sdp, v: video ? 1 : 0 });
     } catch (e) {
       toast("تعذّر بدء المكالمة: " + ((e && e.message) || e), 6000);
+      if (C) C.failed = true;
       return endCall(false);
     }
-    C.timer = setTimeout(() => { if (C && !C.connected) { toast("لم يُجب الطرف الآخر"); endCall(true); } }, 45000);
+    C.timer = setTimeout(() => { if (C && !C.connected) { C.timedOut = true; toast("لم يُجب الطرف الآخر"); endCall(true); } }, 45000);
   }
 
   function onOffer(from, m) {
     /* تجاهل المحظورين وعروض SDP الضخمة أو غير النصية (حماية من الإزعاج والإغراق) */
-    if (typeof blocked !== "undefined" && blocked.has(from)) return;
+    if (typeof isBlocked === "function" ? isBlocked(from) : (typeof blocked !== "undefined" && blocked.has(from))) return;
     if (typeof m.s !== "string" || m.s.length > 20000) return;
     if (C) { try { sendSig(from, { c: m.c, t: "busy" }); } catch (e) {} return; }
-    C = { id: m.c, peer: from, role: "callee", offerSdp: m.s };
-    showIncoming(from);
-    ringTimer = setTimeout(() => { if (C && C.role === "callee" && !C.accepted) endCall(true); }, 45000);
+    C = { id: m.c, peer: from, role: "callee", offerSdp: m.s, video: m.v !== 0 };
+    showIncoming(from, C.video);
+    ringStart("in");
+    ringTimer = setTimeout(() => { if (C && C.role === "callee" && !C.accepted) { C.timedOut = true; endCall(true); } }, 45000);
   }
 
   async function acceptCall() {
     if (!C || C.role !== "callee") return;
-    clearTimeout(ringTimer);
+    clearTimeout(ringTimer); ringStop();
     C.accepted = true;
     hideIncoming();
-    try { C.stream = await getMedia(); }
-    catch { toast("امنح إذن الكاميرا والميكروفون"); try { sendSig(C.peer, { c: C.id, t: "end" }); } catch (e) {} return endCall(false); }
+    try { C.stream = await getMedia(C.video); }
+    catch { toast("امنح المتصفح الإذن اللازم للمكالمة"); try { sendSig(C.peer, { c: C.id, t: "end" }); } catch (e) {} if (C) C.failed = true; return endCall(false); }
     showCallUI("جارٍ الاتصال…");
     C.pc = newPc();
     C.stream.getTracks().forEach((t) => C.pc.addTrack(t, C.stream));
@@ -216,56 +256,87 @@
       await C.pc.setLocalDescription(await C.pc.createAnswer());
       await waitIce(C.pc);
       sendSig(C.peer, { c: C.id, t: "answer", s: C.pc.localDescription.sdp });
-    } catch (e) { toast("تعذّر قبول المكالمة"); endCall(true); }
+    } catch (e) { toast("تعذّر قبول المكالمة"); if (C) C.failed = true; endCall(true); }
   }
 
   function declineCall() {
     if (!C) return;
+    C.declined = true;
     hideIncoming();
     try { sendSig(C.peer, { c: C.id, t: "end" }); } catch (e) {}
     endCall(false);
+  }
+
+  function logCall(c) {
+    if (!window.kxCallLog || !c.peer) return;
+    const dur = c.t0 ? Math.round((Date.now() - c.t0) / 1000) : 0;
+    let status;
+    if (c.connected) status = "ended";
+    else if (c.role === "caller") status = c.busy ? "busy" : c.remoteEnded ? "declined" : c.timedOut ? "noanswer" : c.failed ? "failed" : "canceled";
+    else status = c.accepted ? "failed" : c.declined ? "declined" : "missed";
+    kxCallLog.add({ id: c.id, peer: c.peer, video: c.video !== false, dir: c.role === "caller" ? "out" : "in", status: status, t: Math.floor(Date.now() / 1000), dur: dur });
+    if (status === "missed") toast("مكالمة فائتة من " + nmOf(c.peer), 5000);
   }
 
   function endCall(notify) {
     if (!C) return;
     const c = C;
     C = null;
-    clearTimeout(ringTimer); clearTimeout(c.timer);
+    clearTimeout(ringTimer); clearTimeout(c.timer); clearInterval(tickIv); ringStop();
     if (notify && c.peer) { try { sendSig(c.peer, { c: c.id, t: "end" }); } catch (e) {} }
     try { c.stream && c.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
     try { c.pc && c.pc.close(); } catch (e) {}
-    hideCallUI();
+    hideCallUI(); hideIncoming();
+    try { logCall(c); } catch (e) {}
   }
 
-  const BTN = "border:0;border-radius:50%;width:56px;height:56px;font-size:22px;color:#fff;background:#2b2f36;";
+  async function flipCam() {
+    if (!C || !C.stream || !C.video || !C.pc) return;
+    facing = facing === "user" ? "environment" : "user";
+    try {
+      const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 } } });
+      const nt = ns.getVideoTracks()[0];
+      const sender = C.pc.getSenders().find((s) => s.track && s.track.kind === "video");
+      if (sender) await sender.replaceTrack(nt);
+      C.stream.getVideoTracks().forEach((t) => { t.stop(); C.stream.removeTrack(t); });
+      C.stream.addTrack(nt);
+      $q("#kLocal").srcObject = C.stream;
+    } catch (e) { toast("تعذّر تبديل الكاميرا"); }
+  }
+
   function buildCallUI() {
     if ($q("#kCall")) return;
     const box = document.createElement("div");
-    box.id = "kCall";
-    box.style.cssText = "position:fixed;inset:0;z-index:3000;background:#000;display:none;flex-direction:column;";
+    box.id = "kCall"; box.setAttribute("popover", "manual");
     box.innerHTML =
-      '<video id="kRemote" autoplay playsinline style="flex:1;width:100%;object-fit:cover;background:#000"></video>' +
-      '<video id="kLocal" autoplay muted playsinline style="position:absolute;top:14px;inset-inline-end:14px;width:110px;height:150px;object-fit:cover;border-radius:14px;border:2px solid #19bfff;background:#111"></video>' +
-      '<div id="kStatus" style="position:absolute;top:18px;inset-inline-start:0;inset-inline-end:0;text-align:center;color:#fff;font-size:15px;text-shadow:0 1px 6px #000"></div>' +
-      '<div style="display:flex;justify-content:center;gap:18px;padding:18px calc(10px + env(safe-area-inset-bottom,0px));background:#0008">' +
-      '<button id="kMic" style="' + BTN + '" aria-label="كتم الميكروفون">🎤</button>' +
-      '<button id="kCam" style="' + BTN + '" aria-label="إيقاف الكاميرا">📷</button>' +
-      '<button id="kEnd" style="' + BTN + 'background:#e0245e" aria-label="إنهاء المكالمة">✖</button></div>';
+      '<video id="kRemote" autoplay playsinline></video>' +
+      '<div id="kAudioBg"><img id="kAv" alt=""><h2 id="kName"></h2></div>' +
+      '<video id="kLocal" autoplay muted playsinline></video>' +
+      '<div id="kStatus"></div>' +
+      '<div class="kctl"><button id="kMic" type="button" aria-label="كتم الميكروفون">🎤</button>' +
+      '<button id="kCam" type="button" aria-label="إيقاف الكاميرا">📷</button>' +
+      '<button id="kFlip" type="button" aria-label="تبديل الكاميرا">🔄</button>' +
+      '<button id="kEnd" type="button" class="end" aria-label="إنهاء المكالمة">✖</button></div>';
     document.body.append(box);
     $q("#kEnd").onclick = () => endCall(true);
-    $q("#kMic").onclick = () => { if (C && C.stream) C.stream.getAudioTracks().forEach((t) => (t.enabled = !t.enabled)); };
-    $q("#kCam").onclick = () => { if (C && C.stream) C.stream.getVideoTracks().forEach((t) => (t.enabled = !t.enabled)); };
+    $q("#kMic").onclick = (e) => {
+      if (!C || !C.stream) return;
+      let on = true; C.stream.getAudioTracks().forEach((t) => { t.enabled = !t.enabled; on = t.enabled; });
+      e.currentTarget.textContent = on ? "🎤" : "🔇"; e.currentTarget.classList.toggle("off", !on);
+    };
+    $q("#kCam").onclick = (e) => {
+      if (!C || !C.stream) return;
+      let on = true; C.stream.getVideoTracks().forEach((t) => { t.enabled = !t.enabled; on = t.enabled; });
+      e.currentTarget.textContent = on ? "📷" : "🚫"; e.currentTarget.classList.toggle("off", !on);
+    };
+    $q("#kFlip").onclick = flipCam;
 
     const inc = document.createElement("div");
-    inc.id = "kIn";
-    inc.style.cssText = "position:fixed;inset:0;z-index:3100;background:#000c;display:none;align-items:center;justify-content:center;padding:20px";
+    inc.id = "kIn"; inc.setAttribute("popover", "manual");
     inc.innerHTML =
-      '<div style="background:#0c1f2e;color:#fff;border:1px solid #19bfff66;border-radius:20px;padding:24px;text-align:center;width:min(92vw,340px)">' +
-      '<div style="font-size:40px">📹</div><p id="kInText" style="margin:12px 0 18px;font-size:16px;line-height:1.6"></p>' +
-      '<div style="display:flex;gap:10px">' +
-      '<button id="kAcc" style="flex:1;padding:12px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700">قبول</button>' +
-      '<button id="kDec" style="flex:1;padding:12px;border:0;border-radius:12px;background:#e0245e;color:#fff;font-weight:700">رفض</button>' +
-      '</div></div>';
+      '<div class="kinbox"><img id="kInAv" alt=""><h2 id="kInName"></h2><p id="kInText"></p>' +
+      '<div class="row"><button id="kAcc" type="button" style="background:#16a34a">قبول</button>' +
+      '<button id="kDec" type="button" style="background:#e0245e">رفض</button></div></div>';
     document.body.append(inc);
     $q("#kAcc").onclick = acceptCall;
     $q("#kDec").onclick = declineCall;
@@ -273,7 +344,12 @@
   function setStatus(t) { const s = $q("#kStatus"); if (s) s.textContent = t; }
   function showCallUI(t) {
     buildCallUI();
-    $q("#kCall").style.display = "flex";
+    const box = $q("#kCall");
+    box.classList.toggle("audio", !(C && C.video));
+    $q("#kName").textContent = C ? nmOf(C.peer) : "";
+    $q("#kAv").src = C ? avOf(C.peer) : "";
+    ["#kMic", "#kCam"].forEach((id) => { const b = $q(id); b.classList.remove("off"); b.textContent = id === "#kMic" ? "🎤" : "📷"; });
+    topOn(box);
     setStatus(t);
     if (C && C.stream) $q("#kLocal").srcObject = C.stream;
     const r = $q("#kRemote");
@@ -282,18 +358,22 @@
   function hideCallUI() {
     const box = $q("#kCall");
     if (!box) return;
-    box.style.display = "none";
+    topOff(box);
     $q("#kRemote").srcObject = null;
     $q("#kLocal").srcObject = null;
   }
-  function showIncoming(from) {
+  function showIncoming(from, video) {
     buildCallUI();
-    $q("#kInText").textContent = "مكالمة فيديو واردة من " + nmOf(from);
-    $q("#kIn").style.display = "flex";
+    $q("#kInName").textContent = nmOf(from);
+    $q("#kInAv").src = avOf(from);
+    $q("#kInText").textContent = video ? "📹 مكالمة فيديو واردة…" : "📞 مكالمة صوتية واردة…";
+    topOn($q("#kIn"));
   }
-  function hideIncoming() { const i = $q("#kIn"); if (i) i.style.display = "none"; }
+  function hideIncoming() { const i = $q("#kIn"); if (i) topOff(i); }
 
-  // زر المكالمة في ملف الشخص الآخر
+  window.kxCall = { start: startCall, end: () => endCall(true) };
+
+  // أزرار المكالمة في ملف الشخص الآخر
   const origOpenProf = window.openProf;
   window.openProf = function (p) {
     const r = origOpenProf.apply(this, arguments);
@@ -304,14 +384,17 @@
     if (!p || p === pk) return;
     const pa = document.querySelector("#pg .pa");
     if (!pa || pa.querySelector(".kcall-btn")) return;
-    const b = document.createElement("button");
-    b.className = "kcall-btn";
-    b.textContent = "📹 مكالمة فيديو";
-    b.onclick = () => startCall(p);
-    pa.append(b);
+    [["📞 مكالمة صوتية", false], ["📹 مكالمة فيديو", true]].forEach(([t, v]) => {
+      const b = document.createElement("button");
+      b.className = "kcall-btn";
+      b.textContent = t;
+      b.onclick = () => startCall(p, v);
+      pa.append(b);
+    });
   }
 
-  /* ============ الإبلاغ (منشورات وتعليقات) ============ */
+  
+/* ============ الإبلاغ (منشورات وتعليقات) ============ */
   window.kxReport = function (target) {
     if (typeof ok === "function" && !ok()) return;
     if (!target || target.pubkey === pk) return;

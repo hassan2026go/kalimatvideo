@@ -234,7 +234,7 @@ if(seen.has(ev.id))return;
   const rl=rp?el("small",{className:"rpl",textContent:"↻ أعاد نشره "+nmOf(rp.pubkey)}):null;if(rl){rl.dataset.rp=rp.pubkey;wantProfile(rp.pubkey)}
   const mb=el("button",{className:"ib mb",textContent:"⋯",ariaLabel:"خيارات المنشور",onclick:()=>postMenu(ev)});mb.style.display="none";
   const card=el("section",{className:"card"},m,
-    el("div",{className:"side"},el("div",{className:"avw"},el("img",{className:"av",alt:"",src:LOGO,onclick:()=>openProf(ev.pubkey)}),fb),like,...(window.kxZap?[kxZap.button(ev)]:[]),com,share,save,mb),
+    el("div",{className:"side"},el("div",{className:"avw"},el("img",{className:"av",alt:"",src:LOGO,onclick:()=>openProf(ev.pubkey)}),fb),like,com,share,save,mb),
     el("div",{className:"info"},el("b",{className:"nm",textContent:"@"+NT.nip19.npubEncode(ev.pubkey).slice(5,13),onclick:()=>openProf(ev.pubkey)}),el("small",{className:"dt",textContent:fdate(ev.created_at)}),...(rl?[rl]:[]),capEl(T=="t"?"":(cap||ev.tags.find(t=>t[0]=="title")?.[1]||""))));
   {const cwt=ev.tags.find(t=>t[0]==="content-warning");
    if(cwt){
@@ -409,22 +409,20 @@ function openProf(p){
     el("p",{className:"cm",textContent:d.about||"لا يوجد وصف بعد"}));
   if(/^https:\/\//.test(d.banner||""))b.prepend(el("img",{className:"pbanner",alt:"",src:d.banner,referrerPolicy:"no-referrer"}));
   if(d.website&&window.kxLinks&&kxLinks.check(d.website).ok)b.append(kxLinks.chip(d.website));
-  if(/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.lud16||""))b.append(el("small",{className:"cm",textContent:"⚡ "+d.lud16}));
   if(p==pk){
     const n=el("input",{placeholder:"الاسم",value:d.name||""}),a=el("textarea",{rows:2,placeholder:"نبذة عنك",value:d.about||""});
-    const web=el("input",{placeholder:"موقعك (https://…) اختياري",value:d.website||""}),ln=el("input",{placeholder:"عنوان Lightning لاستلام الإكراميات (name@wallet.com)",value:d.lud16||""});
+    const web=el("input",{placeholder:"موقعك (https://…) اختياري",value:d.website||""});
     const bpic=el("input",{type:"file",accept:"image/*"});bpic.className="file-picker-accessible";
     const pic=el("input",{type:"file",accept:"image/*"}),st=el("div",{id:"st"});
     pic.className="file-picker-accessible";pic.onchange=()=>{if(pic.files[0])im.src=URL.createObjectURL(pic.files[0])};im.onclick=()=>pic.click();
-    b.append(el("button",{className:"b g",textContent:"📷 تغيير الصورة من المعرض",onclick:()=>pic.click()}),pic,el("button",{className:"b g",textContent:"🖼️ تغيير صورة الغلاف",onclick:()=>bpic.click()}),bpic,n,a,web,ln,
+    b.append(el("button",{className:"b g",textContent:"📷 تغيير الصورة من المعرض",onclick:()=>pic.click()}),pic,el("button",{className:"b g",textContent:"🖼️ تغيير صورة الغلاف",onclick:()=>bpic.click()}),bpic,n,a,web,
       el("button",{className:"b",textContent:"حفظ الملف الشخصي",onclick:async()=>{
         try{
           st.textContent="جارٍ الحفظ…";let u=d.picture;if(pic.files[0]){st.textContent="جارٍ رفع الصورة…";u=await upload(pic.files[0])}
           let bu=d.banner;if(bpic.files[0]){st.textContent="جارٍ رفع الغلاف…";bu=await upload(bpic.files[0])}
-          const w=web.value.trim(),l=ln.value.trim();
+          const w=web.value.trim();
           if(w&&!/^https:\/\/[^\s]+$/.test(w))throw new Error("الموقع يجب أن يبدأ بـ https://");
-          if(l&&!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(l))throw new Error("عنوان Lightning غير صالح (مثل name@wallet.com)");
-          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u,banner:bu,website:w||undefined,lud16:l||undefined};
+          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u,banner:bu,website:w||undefined};
           const ev=await sign({kind:0,created_at:now(),content:JSON.stringify(nd),tags:[]});
           publish(ev);profiles[p]=nd;st.textContent="تم الحفظ";
           document.querySelectorAll(`[data-pk="${p}"] .nm`).forEach(x=>x.textContent="@"+nd.name);
@@ -433,8 +431,7 @@ function openProf(p){
       }}),st,el("button",{className:"b g",textContent:"⚙ الإعدادات",onclick:()=>{$("#dP").close();openSet()}}));
   }else b.append(
     ...(follows.has(p)?[]:[el("button",{className:"b follow-profile",textContent:"متابعة",dataset:{followPk:p},onclick:e=>follow(p,e.currentTarget)})]),
-    el("button",{className:"b g",textContent:"رسالة خاصة",onclick:()=>{$("#dP").close();openDM(p)}}),
-    ...(window.kxZap?[el("button",{className:"b g",textContent:"⚡ إرسال إكرامية",onclick:()=>{$("#dP").close();kxZap.open({pubkey:p})}})]:[]));
+    el("button",{className:"b g",textContent:"رسالة خاصة",onclick:()=>{$("#dP").close();openDM(p)}}));
   const stat=el("div",{className:"pstat"}),sp=el("span",{textContent:"المنشورات 0"}),sf=el("span",{textContent:"يتابع …"}),sr=el("span",{textContent:"متابِعون …"});
   stat.append(sp,sf,sr);b.append(stat);
   const g=el("div",{className:"gr"});b.append(g);
@@ -860,7 +857,7 @@ function startNotes(){
     ...fx({kinds:[7,1,1111],"#p":[pk],since:now()-14*86400,limit:300}),
     {kinds:[3],"#p":[pk],since:now()-14*86400,limit:100}
   ],e=>{
-    if(e.pubkey==pk||isBlocked(e.pubkey)||notes.some(n=>n.id==e.id))return;
+    if(e.pubkey==pk||isBlocked(e.pubkey)||delNotesSet().has(e.id)||notes.some(n=>n.id==e.id))return;
     if(e.kind!=3&&!okA(e))return;
     if(e.kind==1&&!e.tags.some(t=>t[0]==="e"))return;
     notes.push(e);wantProfile(e.pubkey);updateNoteDot();devNotify(e);
@@ -908,6 +905,16 @@ function openNoteTarget(e){
   });
 }
 /*NT-END*/
+const DEL_NOTES_KEY="kalimat_deleted_notifications_v1";
+let delNotes=null;
+function delNotesSet(){if(!delNotes){try{delNotes=new Set(JSON.parse(localStorage.getItem(DEL_NOTES_KEY)||"[]"))}catch{delNotes=new Set()}}return delNotes}
+function saveDelNotes(){try{localStorage.setItem(DEL_NOTES_KEY,JSON.stringify([...delNotesSet()].slice(-3000)))}catch{}}
+/* حذف إشعارات يدوياً: تُخفى نهائياً على هذا الجهاز ولا تعود عند المزامنة */
+function deleteNotes(pred){
+  const d=delNotesSet(),rd=readNotesSet();
+  for(let i=notes.length-1;i>=0;i--)if(pred(notes[i],rd)){d.add(notes[i].id);notes.splice(i,1)}
+  saveDelNotes();renderNotes();
+}
 function renderNotes(){
   const L=$(".nl");if(!L)return;L.replaceChildren();
   notes.sort((a,b)=>b.created_at-a.created_at);
@@ -926,7 +933,8 @@ function renderNotes(){
     }
     const item=el("div",{className:"nt "+(readSet.has(e.id)?"read":"unread"),onclick:()=>{
       readSet.add(e.id);saveReadNotes(readSet);item.classList.remove("unread");item.classList.add("read");updateNoteDot();openNoteTarget(e);
-    }},el("i",{textContent:k[0]}),el("div",{},el("p",{textContent:nmOf(e.pubkey)+" "+k[1]},el("span",{className:"ntype",textContent:kindLabel})),el("small",{textContent:ago(e.created_at)})));
+    }},el("i",{textContent:k[0]}),el("div",{},el("p",{textContent:nmOf(e.pubkey)+" "+k[1]},el("span",{className:"ntype",textContent:kindLabel})),el("small",{textContent:ago(e.created_at)})),
+      el("button",{type:"button",className:"ndel",textContent:"✕",ariaLabel:"حذف الإشعار",onclick:ev2=>{ev2.stopPropagation();deleteNotes(n=>n.id===e.id)}}));
     L.append(item);
   });
   updateNoteDot();
@@ -937,6 +945,9 @@ function openNotif(){
   page("الإشعارات",[
     el("button",{className:"b g",textContent:"✉ الرسائل الخاصة",onclick:()=>openDM(null)}),
     el("button",{className:"b g",textContent:"✓ تحديد الكل كمقروء",onclick:markAllNotesRead}),
+    el("div",{className:"ndelrow"},
+      el("button",{className:"b g",textContent:"🗑 حذف المقروءة",onclick:()=>{if(confirm("حذف الإشعارات المقروءة؟"))deleteNotes((n,rd)=>rd.has(n.id))}}),
+      el("button",{className:"b g",textContent:"🗑 حذف الكل",onclick:()=>{if(confirm("حذف كل الإشعارات؟"))deleteNotes(()=>true)}})),
     el("div",{className:"nl"})
   ]);
   renderNotes();
@@ -960,7 +971,7 @@ function openProf(p){
     const n=el("input",{className:"si",placeholder:"الاسم",value:d.name||""}),a=el("textarea",{className:"si",rows:3,placeholder:"نبذة عنك",value:d.about||""});
     const pic=el("input",{type:"file",accept:"image/*",id:"profile-picture-input",name:"profilePicture"});
     const picUrl=el("input",{className:"si",type:"url",placeholder:"أو ضع رابط صورة شخصية مباشر https://…",dir:"ltr",value:""});
-    const web2=el("input",{className:"si",type:"url",placeholder:"موقعك https://… (اختياري)",dir:"ltr",value:d.website||""}),ln2=el("input",{className:"si",placeholder:"عنوان Lightning لاستلام الإكراميات ⚡ (name@wallet.com)",dir:"ltr",value:d.lud16||""});
+    const web2=el("input",{className:"si",type:"url",placeholder:"موقعك https://… (اختياري)",dir:"ltr",value:d.website||""});
     const bpic2=el("input",{type:"file",accept:"image/*"});bpic2.className="profile-file-input";
     const bBtn=el("button",{type:"button",className:"b g",textContent:"🖼️ تغيير صورة الغلاف",onclick:()=>bpic2.click()});
     const st=el("div",{className:"profile-status","aria-live":"polite"});
@@ -975,17 +986,16 @@ function openProf(p){
     });
     picUrl.addEventListener("input",()=>{const u=picUrl.value.trim();if(/^https:\/\//i.test(u)){av.src=u;editPreview.src=u;if(pic.files.length)pic.value=""}});
     const chooseLabel=el("label",{className:"b g profile-choose-label",htmlFor:"profile-picture-input",textContent:"📷 اضغط هنا لاختيار صورة من المعرض"});
-    form.append(el("div",{className:"profile-image-picker"},editPreview,chooseLabel,pic,picUrl),n,a,web2,ln2,bBtn,bpic2,
+    form.append(el("div",{className:"profile-image-picker"},editPreview,chooseLabel,pic,picUrl),n,a,web2,bBtn,bpic2,
       el("button",{className:"b",textContent:"حفظ التعديلات",onclick:async()=>{
         try{
           st.textContent="جارٍ حفظ الملف الشخصي…";let u=d.picture||"";
           if(pic.files&&pic.files[0]){st.textContent="جارٍ رفع الصورة الشخصية…";u=await upload(pic.files[0])}
           else if(picUrl.value.trim()){if(!/^https:\/\//i.test(picUrl.value.trim()))throw new Error("رابط الصورة يجب أن يبدأ بـ https://");u=picUrl.value.trim()}
           let bu2=d.banner;if(bpic2.files&&bpic2.files[0]){st.textContent="جارٍ رفع الغلاف…";bu2=await upload(bpic2.files[0])}
-          const w2=web2.value.trim(),l2=ln2.value.trim();
+          const w2=web2.value.trim();
           if(w2&&!/^https:\/\/[^\s]+$/.test(w2))throw new Error("الموقع يجب أن يبدأ بـ https://");
-          if(l2&&!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(l2))throw new Error("عنوان Lightning غير صالح (مثل name@wallet.com)");
-          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u,banner:bu2,website:w2||undefined,lud16:l2||undefined};
+          const nd={...d,name:n.value.trim(),display_name:n.value.trim(),about:a.value.trim(),picture:u,banner:bu2,website:w2||undefined};
           const ev=await sign({kind:0,created_at:now(),content:JSON.stringify(nd),tags:[]});
           profiles[p]=nd;fill();
           try{publish(ev);st.textContent="تم حفظ الملف وإرسال التحديث ✓"}catch{st.textContent="تم حفظ التعديل محلياً لكن تعذّر إرساله إلى المرحّلات"}
@@ -1358,7 +1368,6 @@ $("#xRx").onclick=()=>$("#dRx").close();$("#xSh").onclick=()=>$("#dSh").close();
 {const m=location.hash.match(/^#u=((?:npub|nprofile)1\w+)/);if(m)try{const d=NT.nip19.decode(m[1]);openProf(d.type=="npub"?d.data:d.data.pubkey)}catch{}}
 $("#nExplore").onclick=openExplore;$("#tS").onclick=openExplore;$("#nNotif").onclick=openNotif;
 document.head.append(el("link",{rel:"icon",href:LOGO}));
-$("#xD").onclick=()=>$("#dD").close();$("#xD").onclick=()=>$("#dD").close();
 $("#sg").onclick=()=>{
   const v=$("#si").value.trim();if(!v)return;
   if(/^npub1/.test(v)){try{$("#dS").close();openProf(NT.nip19.decode(v).data)}catch{}return}
