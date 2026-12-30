@@ -1,0 +1,24 @@
+name: Unzip update
+on:
+  push:
+    paths: ["*.zip"]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply update
+        run: |
+          mkdir /tmp/u
+          for z in ./*.zip; do unzip -oq "$z" -d /tmp/u; done
+          cp -a /tmp/u/*/. .
+          rm -f ./*.zip js/zap.js
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "apply update" || exit 0
+          git push
