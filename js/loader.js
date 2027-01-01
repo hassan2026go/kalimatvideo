@@ -7,6 +7,8 @@
     { local: "vendor/hls.min.js", cdn: "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js", ok: function () { return !!window.Hls; }, required: false }
   ];
   var APP = ["js/config.js", "js/offline.js", "js/links.js", "js/embeds.js", "js/voice.js", "js/vault.js", "js/main.js", "js/moderation.js", "js/interop.js", "js/chat.js", "js/extras.js", "js/back.js"];
+  /* وحدات اختيارية: فشل أي منها لا يمنع التطبيق؛ أضف ?safe=1 إلى الرابط لتعطيلها كلها */
+  var OPTIONAL = ["js/boost.js", "js/studio.js", "js/creator.js"];
 
   function load(src) {
     return new Promise(function (res, rej) {
@@ -32,5 +34,9 @@
   }
   LIBS.reduce(function (p, l) { return p.then(function () { return lib(l); }); }, Promise.resolve())
     .then(function () { return APP.reduce(function (p, f) { return p.then(function () { return load(f); }); }, Promise.resolve()); })
+    .then(function () {
+      if (/[?&]safe=1/.test(location.search)) return;
+      return OPTIONAL.reduce(function (p, f) { return p.then(function () { return load(f).catch(function (e) { if (window.console) console.warn(e); }); }); }, Promise.resolve());
+    })
     .catch(fail);
 })();

@@ -193,6 +193,8 @@ function addCard(ev,rp){
 if(seen.has(ev.id))return;
   if(!ev.tags.some(t=>t[0]=="t"&&t[1]==TAG))return;
   if(isDel(ev.id,ev.pubkey))return;
+  if(window.kxNI&&kxNI.has(ev.id))return;
+  {const ex=ev.tags.find(t=>t[0]=="expiration");if(ex&&Number(ex[1])>0&&Number(ex[1])<=now())return}
   if(curTag&&!ev.tags.some(t=>t[0]=="t"&&t[1]==curTag))return;
   if(ev.kind==1&&(ev.tags.some(t=>t[0]=="e")||!ev.content.trim()))return;
   if(Number.isFinite(ev.created_at)&&ev.created_at>0){if(!oldestFeedTime||ev.created_at<oldestFeedTime)oldestFeedTime=ev.created_at;}
@@ -259,6 +261,7 @@ if(seen.has(ev.id))return;
   let next=null;
   for(let c=f.lastElementChild;c;c=c.previousElementSibling){if(+c.dataset.t<ev.created_at)next=c;else break}
   f.insertBefore(card,next);obs.observe(card);obs2.observe(card);wantProfile(ev.pubkey);applyCard(card);wantCounts();
+  try{window.kxOnCard&&kxOnCard(ev,card)}catch{}
 }
 async function follow(p,b){
   if(!ok())return;
@@ -634,7 +637,7 @@ $("#go").onclick=async()=>{
       if(window.kxLinks){const bad=kxLinks.urls(c0).map(x=>({x,r:kxLinks.check(x)})).find(o=>!o.r.ok);if(bad){st.textContent="يحوي نصك رابطاً مرفوضاً: "+bad.r.reason;return}}
       const hs0=[...new Set(["kalimat",...(c0.match(/#[\p{L}\p{N}_]+/gu)||[]).map(x=>x.slice(1).toLowerCase())])].filter(h=>h!==TAG);
       const HA0=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
-      const ev0=await sign({kind:1,created_at:now(),content:(c0?c0+"\n":"")+up.url,tags:[["t",TAG],["client","kalimat",...(HA0?[HA0,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],["alt","رسالة صوتية"],up.imeta,...($("#cw").checked?[["content-warning","محتوى حساس"]]:[]),...tagsForMentions(c0),...hs0.map(h=>["t",h])]});
+      const ev0=await sign({kind:1,created_at:now(),content:(c0?c0+"\n":"")+up.url,tags:[["t",TAG],["client","kalimat",...(HA0?[HA0,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],["alt","رسالة صوتية"],up.imeta,...($("#cw").checked?[["content-warning","محتوى حساس"]]:[]),...(window.kxPostTags?(()=>{try{return kxPostTags()}catch{return[]}})():[]),...tagsForMentions(c0),...hs0.map(h=>["t",h])]});
       publish(ev0);addCard(ev0);setVoiceDraft(null);
       st.textContent="تم نشر الرسالة الصوتية";$("#dPost").close();$("#c").value="";
       return;
@@ -660,6 +663,7 @@ $("#go").onclick=async()=>{
     const HA=(window.KALIMAT_CONFIG||{}).HANDLER_ADDR;
     const tags=[["t",TAG],["client","kalimat",...(HA?[HA,...(RELAYS[0]?[RELAYS[0]]:[])]:[])],...tagsForMentions(c),...hs.map(h=>["t",h])];
       if($("#cw")&&$("#cw").checked)tags.push(["content-warning","محتوى حساس"]);
+      if(window.kxPostTags)try{tags.push(...kxPostTags())}catch{}
     let t={kind:1,created_at:now(),content:c2,tags};
     if(u){const M=f?lastMeta:{};const m=f?(lastUploadMime||((f.type&&f.type!="application/octet-stream")?f.type:mime(f.name))):(window.__probeMime||mime(u));window.__probeMime=null;t={kind:/^image/.test(m)?20:22,created_at:now(),content:c,tags:[["title",c.slice(0,60)],["imeta","url "+u,"m "+m,...(M.x?["x "+M.x,"size "+M.size]:[]),...(M.dim?["dim "+M.dim]:[]),...(f?lastFallbacks.map(x=>"fallback "+x):[])],["alt",c||"media"],...(M.duration?[["duration",String(Math.round(M.duration))]]:[]),["published_at",String(now())],...tags]}}
     const ev=await sign(t);publish(ev);addCard(ev);
@@ -853,8 +857,8 @@ function startNotes(){
   if(!pk)return;
   sub("mr",[{kinds:[6,16],authors:[pk],"#t":[TAG],limit:200}],e=>{const t=e.tags.find(x=>x[0]=="e");if(t)myRep.add(t[1])});
   sub("nt",[
-    {kinds:[7,1,1111,6,16],"#p":[pk],"#t":[TAG],since:now()-14*86400,limit:300},
-    ...fx({kinds:[7,1,1111],"#p":[pk],since:now()-14*86400,limit:300}),
+    {kinds:[7,1,1111,6,16,20,21,22],"#p":[pk],"#t":[TAG],since:now()-14*86400,limit:300},
+    ...fx({kinds:[7,1,1111,20,21,22],"#p":[pk],since:now()-14*86400,limit:300}),
     {kinds:[3],"#p":[pk],since:now()-14*86400,limit:100}
   ],e=>{
     if(e.pubkey==pk||isBlocked(e.pubkey)||delNotesSet().has(e.id)||notes.some(n=>n.id==e.id))return;
@@ -886,6 +890,7 @@ function showThread(rootId,focusId,src){
 }
 function openNoteTarget(e){
   if(e.kind===3){openProf(e.pubkey);return}
+  if(e.kind===20||e.kind===21||e.kind===22){showEv(e,null);return}
   const E=e.tags.filter(t=>t[0]==="e");
   if(e.kind===1111){const r=e.tags.find(t=>t[0]==="E");return r?showThread(r[1],e.id,e):openProf(e.pubkey)}
   if(e.kind===1){const r=E.find(t=>t[3]==="root")||E[0];return r?showThread(r[1],e.id,e):openProf(e.pubkey)}
@@ -925,6 +930,8 @@ function renderNotes(){
     if(e.kind==6||e.kind==16){k=["↻","أعاد نشر منشورك"];kindLabel="إعادة نشر"}
     else if(e.kind==7){k=["♥","تفاعل مع منشورك أو تعليقك"];kindLabel="تفاعل"}
     else if(e.kind==3){k=["＋","بدأ بمتابعتك"];kindLabel="متابعة"}
+    else if(e.kind==9999){k=["🎉",e.content];kindLabel="إنجاز"}
+    else if(e.kind==20||e.kind==21||e.kind==22){k=["🎬","ردّ على منشورك بمقطع"];kindLabel="رد بفيديو"}
     else{
       const reply=e.tags.some(t=>t[0]==="e"&&t[3]==="reply");
       const mention=!!(profiles[pk]&&((profiles[pk].name||profiles[pk].display_name))&&e.content.toLowerCase().includes("@"+String(profiles[pk].name||profiles[pk].display_name).toLowerCase()));
@@ -933,7 +940,7 @@ function renderNotes(){
     }
     const item=el("div",{className:"nt "+(readSet.has(e.id)?"read":"unread"),onclick:()=>{
       readSet.add(e.id);saveReadNotes(readSet);item.classList.remove("unread");item.classList.add("read");updateNoteDot();openNoteTarget(e);
-    }},el("i",{textContent:k[0]}),el("div",{},el("p",{textContent:nmOf(e.pubkey)+" "+k[1]},el("span",{className:"ntype",textContent:kindLabel})),el("small",{textContent:ago(e.created_at)})),
+    }},el("i",{textContent:k[0]}),el("div",{},el("p",{textContent:(e.kind==9999?"":nmOf(e.pubkey)+" ")+k[1]},el("span",{className:"ntype",textContent:kindLabel})),el("small",{textContent:ago(e.created_at)})),
       el("button",{type:"button",className:"ndel",textContent:"✕",ariaLabel:"حذف الإشعار",onclick:ev2=>{ev2.stopPropagation();deleteNotes(n=>n.id===e.id)}}));
     L.append(item);
   });
